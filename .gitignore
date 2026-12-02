@@ -1,0 +1,98 @@
+# ============================================================
+#  rollup-cold-intro-remotion skill
+#  Tracked on purpose: SKILL.md, README.md, references/,
+#  scripts/remokit.py, remotion/src, remotion/tools,
+#  remotion/package.json + package-lock.json (reproducible
+#  installs), and every file in assets/ (fonts + licences).
+#  Everything below is machine-local, generated, or a backup.
+# ============================================================
+
+# ---- Node / Remotion toolchain -----------------------------
+# `npm ci` in remotion/ rebuilds this from package-lock.json.
+# .remotion/ is Remotion's browser + bundle cache; out/ holds
+# rendered MP4s. Neither belongs in git.
+node_modules/
+remotion/node_modules/
+.remotion/
+remotion/.remotion/
+remotion/out/
+remotion/public/
+*.tsbuildinfo
+.npm/
+
+# ---- Python bytecode (scripts/remokit.py) ------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.uv-cache/
+.pytest_cache/
+.ruff_cache/
+.python-version
+
+# ---- generated project / render scratch --------------------
+# remokit resolves <out>/work for props, public dirs, bundles and
+# stills, and writes the deliverable to <source>/intros/.
+work/
+intros/
+out/
+renders/
+still_*.jpg
+still_*.png
+*.framed.json
+words_*.json
+qc_*.json
+contact_sheet*.png
+*.concat.txt
+
+# ---- media sources and renders ----------------------------
+# .ttf fonts under assets/fonts are NOT matched and stay tracked.
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4v
+*.avi
+*.wav
+*.m4a
+*.aac
+*.flac
+*.mp3
+*.srt
+*.vtt
+*.ass
+
+# ---- backups, temp, logs ----------------------------------
+*.bak
+*.bak_*
+*.bak.*
+*.orig
+*.rej
+*.patch
+*.diff
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.pid
+*.log
+logs/
+
+# ---- secrets / local config --------------------------------
+.env
+.env.*
+!.env.example
+*.local.json
+
+# ---- editors & OS junk -------------------------------------
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini

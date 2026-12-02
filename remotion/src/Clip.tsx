@@ -1,0 +1,123 @@
+import React from 'react';
+import {AbsoluteFill, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame} from 'remotion';
+import type {ClipShot, IntroProps, Rect} from './types';
+import {clamp, easeInOutCos, easeOutExpo, easeOutQuint, keyColour, lerpRect, widenRect} from './util';
+import {Captions, highlightOnsets} from './Captions';
+import {Tag} from './Tag';
+
+const W = 1920;
+const H = 1080;
+
+export const Plate: React.FC<{shot: ClipShot; rect: Rect; filter?: string}> = ({shot, rect, filter}) => {
+	const sx = W / rect.w;
+	const sy = H / rect.h;
+	return (
+		<AbsoluteFill style={{overflow: 'hidden'}}>
+			<OffthreadVideo
+				src={staticFile(shot.video)}
+				muted
+				style={{
+					position: 'absolute',
+					left: 0,
+					top: 0,
+					width: shot.srcW * sx,
+					height: shot.srcH * sy,
+					maxWidth: 'none',
+					transformOrigin: '0 0',
+					transform: `translate(${-rect.x * sx}px, ${-rect.y * sy}px)`,
+					filter,
+				}}
+			/>
+		</AbsoluteFill>
+	);
+};
+
+/** Crop rect on local frame f: verified start -> push end, plus zoom-OUT-only impact moves. */
+export const plateRect = (shot: ClipShot, f: number, props: IntroProps, entry = true) => {
+	const p = shot.frames > 1 ? f / (shot.frames - 1) : 0;
+	const base = shot.rect1 ? lerpRect(shot.rect0, shot.rect1, shot.ease === 'linear' ? p : easeInOutCos(p)) : shot.rect0;
+	if (shot.hasMatte) return base; // a matte hides a 2nd person: never widen past it
+	let kick = 0;
+	for (const g of highlightOnsets(shot, props.fps)) {
+		const d = f - g;
+		if (d >= 0 && d < 16) kick = Math.max(kick, 0.03 * Math.sin(Math.PI * (d / 16)) * Math.exp(-d / 7));
+	}
+	const settleIn = entry ? 0.055 * (1 - easeOutQuint(f / 14)) : 0;
+	const onset = props.onset[shot.from + f] ?? 0;
+	return widenRect(base, props.intensity * (settleIn + kick + 0.007 * onset), shot.srcW, shot.srcH);
+};
+
+/** Everything a clip draws at local frame f (used live, and frozen inside the slice cuts). */
+export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; captions?: boolean}> = ({
+	shot,
+	props,
+	f,
+	captions = true,
+}) => {
+	const t = f / props.fps;
+	const rect = plateRect(shot, f, props);
+	const scrimOpacity = clamp((t - shot.firstWord + 0.1) / 0.4);
+	// a single soft light pass across the plate as the shot opens
+	const sweep = clamp(f / 16);
+	return (
+		<AbsoluteFill style={{backgroundColor: '#000'}}>
+			{/* Freeze pins the source frame to f, so a frozen ClipBody inside a Cut shows the right picture */}
+			<Freeze frame={f}>
+				<Plate shot={shot} rect={rect} />
+			</Freeze>
+			{sweep < 1 ? (
+				<AbsoluteFill
+					style={{
+						mixBlendMode: 'screen',
+						opacity: 0.28 * props.intensity * Math.sin(Math.PI * sweep),
+						background: `linear-gradient(112deg, rgba(255,255,255,0) ${-40 + sweep * 150}%, rgba(255,236,205,0.85) ${-22 + sweep * 150}%, rgba(255,255,255,0) ${-4 + sweep * 150}%)`,
+					}}
+				/>
+			) : null}
+			{shot.scrim ? (
+				<Img src={staticFile(shot.scrim)} style={{position: 'absolute', inset: 0, width: W, height: H, opacity: scrimOpacity}} />
+			) : null}
+			{shot.matte ? <Img src={staticFile(shot.matte)} style={{position: 'absolute', inset: 0, width: W, height: H}} /> : null}
+			{captions ? (
+				<>
+					<Tag shot={shot} f={f} fps={props.fps} />
+					<Captions shot={shot} frame={f} fps={props.fps} intensity={props.intensity} />
+				</>
+			) : null}
+		</AbsoluteFill>
+	);
+};
+
+export const Clip: React.FC<{shot: ClipShot; props: IntroProps}> = ({shot, props}) => {
+	const f = useCurrentFrame();
+	// the very first frame of the open tears open from a key-coloured line (one picture, so the
+	// kit's "exactly one face" framing gate still sees a single face on every frame)
+	if (shot.index === 0 && f < 8) {
+		const o = easeOutExpo((f + 1) / 8);
+		const half = 540 * o;
+		const edge = keyColour(0);
+		return (
+			<AbsoluteFill style={{backgroundColor: '#000'}}>
+				<AbsoluteFill style={{clipPath: `inset(${(540 - half).toFixed(1)}px 0 ${(540 - half).toFixed(1)}px 0)`}}>
+					<ClipBody shot={shot} props={props} f={f} />
+				</AbsoluteFill>
+				{[540 - half, 540 + half].map((y, j) => (
+					<div
+						key={j}
+						style={{
+							position: 'absolute',
+							left: 0,
+							width: 1920,
+							top: y - 2,
+							height: 4,
+							background: edge,
+							boxShadow: `0 0 28px ${edge}, 0 0 6px #fff`,
+							opacity: 1 - o * 0.85,
+						}}
+					/>
+				))}
+			</AbsoluteFill>
+		);
+	}
+	return <ClipBody shot={shot} props={props} f={f} />;
+};
