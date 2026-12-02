@@ -501,7 +501,7 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
                 scrim=f"img/scrim_{side}.png", matte=matte, hasMatte=bool(matte),
                 firstWord=float(wl[0]["t"]) if wl else 0.0,
                 words=ws, pages=[{"page": p, "start": t} for p, t in sorted(pages.items())],
-                textBox=tb, index=clip_n, last=(k == last_clip),
+                textBox=tb, maskBelow=(float(s["mask_below"]) if s.get("mask_below") is not None else None), index=clip_n, last=(k == last_clip),
                 tag=speaker_tag(s, guest_name, cards, seen)))
             clip_n += 1
         elif s["kind"] == "black":

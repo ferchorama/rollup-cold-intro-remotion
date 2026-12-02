@@ -64,6 +64,20 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 			<Freeze frame={f}>
 				<Plate shot={shot} rect={rect} />
 			</Freeze>
+			{shot.maskBelow != null ? (
+				// the source has a burned-in lower third + ticker from `maskBelow` (source y) down: fade the plate to
+				// black over the 30 source px above it, solid black below
+				<div
+					style={{
+						position: 'absolute',
+						left: 0,
+						right: 0,
+						bottom: 0,
+						top: ((shot.maskBelow - 30 - rect.y) * H) / rect.h,
+						background: `linear-gradient(to bottom, rgba(0,0,0,0), #000 ${(30 * H) / rect.h}px)`,
+					}}
+				/>
+			) : null}
 			{sweep < 1 ? (
 				<AbsoluteFill
 					style={{

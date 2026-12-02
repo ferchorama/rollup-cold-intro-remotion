@@ -43,6 +43,8 @@ export type ClipShot = {
 	words: Word[];
 	pages: {page: number; start: number}[];
 	textBox: [number, number];
+	/** source y from which the plate is faded to black (hides a burned-in lower third / ticker) */
+	maskBelow?: number | null;
 	index: number;
 	last: boolean;
 	tag: {name?: string; role?: string};
