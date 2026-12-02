@@ -19,6 +19,44 @@ everything else the kit owns:
 
 The kit is found as the sibling folder `../rollup-cold-intro`, or `--kit DIR`, or `$ROLLUP_INTRO_KIT`.
 
+## Read first (this skill is the picture layer only)
+
+Everything editorial lives in the kit. Before choosing a single line, read, in the kit folder:
+
+| Kit file | What you need from it |
+|---|---|
+| `SKILL.md` | procedure 1-10, B2 house style, the **seven gates**, framing + sound contracts |
+| `RULES.md` | running rules (read before selecting lines and again before QC) |
+| `references/line-selection.md` | the hook bar, scoring, stranger test, out-points |
+| `references/pipeline.md` | the `sets.json` format (pieces, `*claim*` words, `cards`, `avoid`, `who`) |
+| `references/qc.md` | how each gate is measured |
+| `references/soundtracks.md` | the eight music cues and how to pick one |
+
+The non-negotiables, so nothing is missed (details in the kit):
+
+- **B2 house style** is the default: music only, no logo / end card / sting, 1 s black tail,
+  ~30-34 s total (this skill accepts 20-34 s and `prep` WARNs outside that window).
+- **Structure (rule 046):** both hosts present = guest, Andy, Robbie, guest; one host = guest,
+  host, guest. The guest always opens; never two consecutive beats by the same speaker. The user
+  confirms which hosts are present.
+- **Every line** is a complete, stand-alone sentence with hook value >= 4/5 (rule 045); guest
+  beats >= 5.0 s; no fillers / stutters / doubled words / pauses > 0.35 s (cut them out with
+  `pieces`, up to 10 per beat); in- and out-points from the waveform, never SRT or ASR times
+  (rules 027, 044, 054: `end_margin_ms >= 40`). Three versions = three different hook types.
+- **Seven gates** on the delivered file: 1 loudness -14 LUFS +-0.5 / TP <= -1.0; 2 every word on
+  screen; 3 no type over a face; 4 the person on screen is the speaker; 5 no filler / gap > 0.35 s
+  / stray word; 6 re-transcribe + diff + `glossary.py`; 7 hook compliance (price / returns
+  claims need a backup line). `introkit qc` measures 1-6 (FORMAT, AUDIO, FRAMING, SPEECH, advisory
+  SPEAKER); 7 is editorial and goes in `LINE_SETS.md`.
+- **Transcripts:** use the one next to the video for selection; never re-transcribe the whole file.
+  SRT times are not cut points. For a chosen window, time words with `introkit transcribe --start S
+  --dur D` (Whisper large-v3-turbo, CUDA float16) and the waveform; `assemble` / `vet` / `retime`
+  then time every piece on padded-span ASR.
+- **Music:** pick a cue per version by story (`--music` on `assemble`, or on `remokit build`).
+- **Outputs:** `<source folder>/intros/<prefix>_<SET>_original_RX.mp4` (kit name + this skill's
+  `--suffix`), never overwritten (`_v2` ...); scratch in `intros/work/`; `LINE_SETS.md`,
+  `CUTLIST.md` (source timecode `HH:MM:SS:FF` per clip), `QC_REPORT.md` beside the finals.
+
 ## Requirements (one-time)
 
 - The kit set up (`setup.ps1` / `setup.sh`): remokit re-runs itself inside the kit's venv
@@ -35,6 +73,10 @@ The kit is found as the sibling folder `../rollup-cold-intro`, or `--kit DIR`, o
    hosts, assemble, vet `--write`, `frame`, caption_fit, retime). You need
    `project_X.framed.json` + `words_X.json`. Line kinds keep their meaning: `playfair` = voice,
    `anton` = claim, `*word*`/`gold` = highlight bar, `barlow` = support.
+   - `sets.json` `cards`: `name` (list of lines, e.g. `["ANDY", "TANG"]`), `title` (from the
+     chyron), and for the speaker tags `hosts` (`{"andy": "Andy", "robbie": "Robbie"}`; the keys
+     match each beat's `who`). Without `hosts` the rule-046 keys `andy` / `robbie` still show
+     ANDY / ROBBIE; a bare `who: "host"` needs `cards.host` (or one entry in `hosts`).
    - `frame` reports `NO PLACEMENT` when the face sits against an `avoid` rect: set that shot's
      `crop_x/crop_y/crop_w/crop_h` + `push` + `side` + `maxw` by hand (face at ~0.30 W, crop
      bottom above the chyron) and note it in the QC report.
@@ -42,7 +84,7 @@ The kit is found as the sibling folder `../rollup-cold-intro`, or `--kit DIR`, o
    ```
    python scripts/remokit.py stills --project P.framed.json --words words_X.json --at 0.2,3.5,8.3,12
    ```
-   Stills land in `<out>/work/remotion/stills/`. Check: type never touches the face, highlight
+   Stills land in `<out>/work/<name>/remotion/stills/` (one scratch folder per version). Check: type never touches the face, highlight
    bars clear of the face, name tag clear of broadcast furniture.
 3. **Build once:**
    ```
@@ -54,10 +96,52 @@ The kit is found as the sibling folder `../rollup-cold-intro`, or `--kit DIR`, o
 4. **QC with the kit, unchanged:** `introkit.py qc --final … --project P.framed.json --words …`,
    then `introkit.py edges …` and `scripts/glossary.py`. All seven kit gates apply.
 
+Full chain for one version (Windows, from the kit folder; `W` = `<source folder>\intros\work`):
+```
+python scripts\introkit.py scan-defects --src SRC --json W\defects.json
+python scripts\introkit.py assemble --sets W\sets.json --set A --structure guest,andy,robbie,guest --music dispatch
+python scripts\introkit.py vet --project W\project_A.json --words W\words_A.json --write
+python scripts\introkit.py frame --project W\project_A.json                 # -> project_A.framed.json
+python scripts\caption_fit.py heads/solve ...                               # kit step 7b (optional on this path, see below)
+python scripts\introkit.py retime --project W\project_A.framed.json --words W\words_A.json
+python <this skill>\scripts\remokit.py stills --project W\project_A.framed.json --words W\words_A.json --at ...
+python <this skill>\scripts\remokit.py build  --project W\project_A.framed.json --words W\words_A.json
+python scripts\introkit.py qc --final <final> --project W\project_A.framed.json --words W\words_A.json --out W\qc_A.json
+python scripts\introkit.py edges --final <final> --project W\project_A.framed.json --words W\words_A.json
+python scripts\glossary.py W\words_A.json
+```
+Versions are independent (own `project_X` / `words_X`, own scratch `<out>/work/<name>/`), so
+A / B / C can be built in parallel on one GPU.
+
+Caption sizes: remokit solves the claim size itself (one size for the whole intro, rule 050,
+largest that fits every shot's `maxw` with the width axis flexing to 72) and scales the voice
+from `caption_size_playfair`. `caption_fit.py solve` values are honoured when present; its
+`heads` step needs a kit `base.mp4`, so on this path the stills look-check is the clearance check.
+
 Options: `--intensity 0..1.5` (motion strength, default 1), `--grain 0..0.1` (default 0.035,
 0 = off), `--impact-sfx` (kit boom on every cut; B2 default is music only), `--suffix`,
-`--concurrency`, `--gl angle` (Windows GPU), `--out`.
+`--music CUE`, `--concurrency N|N%`, `--gl` (default `angle` on Windows), `--browser`,
+`--fonts DIR` (replacement copies of the three Remotion faces, same file names, used for both
+the PIL layout and the browser; missing ones fall back to `assets/fonts/`), `--out`.
 Partial runs: `prep`, `render`, `audio`, `mux`.
+
+`cards.portrait_image` (kit rule 016) belongs to the kit's PIL title card only; the Remotion
+title card is drawn over live footage of the first guest clip by design, so remokit prints a
+note and ignores it. The kit's PIL faces (`fonts_dir`: Anton / Playfair / Barlow) are likewise
+not used here.
+
+## GPU (use it whenever it is faster; rule 049)
+
+| Stage | Device |
+|---|---|
+| `transcribe` / `assemble` / `vet` / `retime` / `qc` speech ASR | Whisper large-v3-turbo on CUDA float16 (kit `--device auto`) |
+| source decode for segments, kit frame / qc | `-hwaccel cuda` (kit self-test, CPU fallback) |
+| frame-exact source segments (intermediate) | `h264_nvenc` constant QP 12 when the kit's self-test passed NVENC, else libx264 CRF 12 (`REMOKIT_NO_NVENC=1` forces x264) |
+| Remotion picture | Chrome GPU via `--gl angle` (default on Windows; `--gl swiftshader` = CPU); `--concurrency` 4-8 on an 8-core / 12 GB card, lower when several versions render at once |
+| deliverable | **libx264 CRF 15** in `mux` (the kit's portable spec, BT.709 VUI, SAR 1:1, faststart), audio copied |
+
+`introkit.py hw` prints which tiers passed. `nvidia-smi` while rendering should show
+`chrome.exe` / `ffmpeg.exe` / `python.exe` on the GPU.
 
 ## Design system (Remotion edition)
 
@@ -76,8 +160,8 @@ onset, page reveal 40 ms early, face-anchored push-in.
 | Support (`barlow`) | Archivo SemiBold caps in the key colour, wiped up out of the baseline. |
 | Page change | previous page lifts 22 % of a line, blurs and fades in 7 frames, word by word. |
 | Colour | Palette `#FF3D8B #2EE6FF #C8FF3A #F2B53A #A07CFF #FF7A2F`. Each clip gets a key + partner colour (cycled by clip order); highlight bars alternate key/partner by page. Gold `#F2B53A` stays the brand accent on cards. |
-| Speaker tag | JetBrains Mono, typed on at the top of the text side with a block cursor: guest name + title on the first guest shot, host name + "HOST, THE ROLLUP" on first host shot. |
-| Shot entry | the plate settles from 5.5 % wider (zoom-out only) with one warm light pass. The very first shot of the open assembles from 9 sliced strips. |
+| Speaker tag | JetBrains Mono, typed on at the top of the text side with a block cursor: guest name + title on the first guest shot (`cards.name` / `cards.title`), host **name** (`cards.hosts[who]`, else ANDY / ROBBIE from the `who` key) + "HOST, THE ROLLUP" on that host's first shot; later shots show the name only. |
+| Shot entry | the plate settles from 5.5 % wider (zoom-out only) with one warm light pass. The very first shot of the open **tears open from a key-coloured horizontal line (8-frame iris)** instead of the 9-strip slice used on cuts: the kit's FRAMING gate samples frames 0, 3, 6 … of every shot and needs exactly one whole face, which nine flying strips would break. |
 | Cuts (the kit's black gaps) | **slice cut**: the outgoing frame (with its captions) splits into 9 uneven strips that fire off in alternating directions with motion blur and coloured leading edges; the incoming first frame slices in to land exactly on the cut. Final tail slices out, then clean black for the music fade. |
 | Title card (`card` shots) | live, darkened footage of the first guest clip (its verified framing), name morphing hairline → expanded black letter by letter on the text side, title typed in mono gold. |
 | End card (`end`) | logo forged out of blur and light, one sweep, mono tagline. |
@@ -101,12 +185,19 @@ onset, page reveal 40 ms early, face-anchored push-in.
 | Path | What |
 |---|---|
 | `scripts/remokit.py` | prep / render / audio / mux / build / stills |
-| `remotion/src/` | `Intro` (timeline), `Clip` (plate, scrim, matte), `Captions`, `Tag`, `Cut` + `Slices`, `TitleCard`, `EndCard`, `Grain` |
+| `remotion/src/` | `Intro` (timeline), `Clip` (plate, scrim, matte), `Captions`, `Tag`, `Cut` + `Slices`, `TitleCard`, `EndCard`, `Grain` — all sized from the composition (`fps` / `width` / `height` from the framed project), no hardcoded 1920×1080 |
 | `remotion/tools/stills.mjs` | many stills from one bundle |
 | `assets/fonts/` | Archivo, Instrument Serif, JetBrains Mono + OFL licences |
 | `references/props.md` | the props contract between remokit and Remotion |
 
 ## Troubleshooting
+
+- `error: uv trampoline failed to spawn Python child process` (any kit command) → the kit
+  folder was copied / moved and its venv still points at the old Python. Repair in place, no
+  reinstall: `uv venv --python <kit>\.rollup-intro-env\python\cpython-3.11.<n>-windows-x86_64-none\python.exe
+  --allow-existing --prompt rollup-intro <kit>\.rollup-intro-env\venv` (keeps every package).
+- `WARN timeline … outside the 20-34 s` → re-pick or trim spans in `sets.json`; never pad.
+- `WARN shot N: who='host' with no host name` → add `cards.hosts` / `cards.host` to sets.json.
 
 - `npm` / `npx` not found → install Node 18+; re-run.
 - Remotion cannot download Chrome → `--browser <chrome.exe>`.
@@ -115,3 +206,20 @@ onset, page reveal 40 ms early, face-anchored push-in.
   `maxw`; widen `maxw` in `frame` output or accept it (it never shrinks the size).
 - Stale picture after editing a project → segments are cached by (src, in, frames); layout
   and props are rebuilt on every run.
+
+
+## Colour: the gold
+
+This edition keeps the Remotion brand gold **#F2B53A** (`ACCENT` / `PALETTE` in
+`util.ts`) for the card rule, end card and the gold highlight. The kit's own PIL path (`captionburn.py`) uses **#E8B23A**. They are deliberately not
+unified: the kit's number applies only to renders that do not go through Remotion. Cold opens built
+with `remokit.py build` carry #F2B53A.
+
+## Fixing FRAMING gate failures after a build
+
+`qc` can fail FRAMING on a shot the framer accepted (the head moves during the shot). Per-shot fixes
+live in the framed project: `allow_top_touch: true` (source-limited headroom; only the top gate is
+waived), a smaller `maxw` (caption clears the face), `push: null` plus a ~8 % wider `crop_*` (chin).
+A full-frame shot (no `crop_*`, e.g. a host who sits low in the source) cannot be widened: the chin
+shortfall is source-limited and is reported, not hidden. Build the fixed version under a new name
+(`_v2`), never over the original.

@@ -23,12 +23,12 @@ export const Cut: React.FC<{shot: BlackShot; props: IntroProps; clips: Map<numbe
 	return (
 		<AbsoluteFill style={{backgroundColor: '#000'}}>
 			{prev && f < outN ? (
-				<Slices n={n} seed={seed} offset={(k) => sliceOut(f, k, outN, dir)} edge={keyColour(prev.index)}>
+				<Slices n={n} seed={seed} offset={(k) => sliceOut(f, k, outN, dir, props.width)} edge={keyColour(prev.index)}>
 					<ClipBody shot={prev} props={props} f={prev.frames - 1} />
 				</Slices>
 			) : null}
 			{next && !shot.final && f >= inStart ? (
-				<Slices n={n} seed={seed + 7} offset={(k) => sliceIn(f - inStart, k, shot.frames - inStart, -dir)} edge={keyColour(next.index)}>
+				<Slices n={n} seed={seed + 7} offset={(k) => sliceIn(f - inStart, k, shot.frames - inStart, -dir, props.width)} edge={keyColour(next.index)}>
 					<ClipBody shot={next} props={props} f={0} />
 				</Slices>
 			) : null}

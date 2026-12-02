@@ -107,10 +107,17 @@ def load_project(ik, a) -> tuple[dict, Path, Path, dict]:
         # opt-in: the kit's deep boom on every cut after the first (kit contract, normalised to -21 dB RMS)
         proj.setdefault("sfx", {})["boom"] = str(ik.DEFAULT_ASSETS["sfx"]["boom"])
     proj["_fonts_cli"] = getattr(a, "fonts", None)
+    if proj.get("cards", {}).get("portrait_image"):
+        # kit rule 016 portrait still is a PIL-path feature; the Remotion title card is drawn over
+        # LIVE, darkened footage of the first guest clip by design, so the still is not used here.
+        print("[remokit] note: cards.portrait_image is used only by `introkit build`; the Remotion "
+              "title card runs over live guest footage (SKILL.md, Title card)")
     out_dir = ik.resolve_out_dir(proj, a.out, base)
-    work = out_dir / "work"
+    # one scratch folder PER VERSION (props.json, picture.mp4, audio/ and segments would collide
+    # when A / B / C are built in parallel, or leak between versions): <out>/work/<name>/
+    work = out_dir / "work" / proj["name"]
     work.mkdir(parents=True, exist_ok=True)
-    wp = Path(a.words).expanduser() if a.words else work / "words.json"
+    wp = Path(a.words).expanduser() if a.words else out_dir / "work" / "words.json"
     words = json.loads(wp.read_text(encoding="utf-8"))
     return proj, out_dir, work, words
 
@@ -122,6 +129,29 @@ def css(c) -> str:
 # --------------------------------------------------------------------------- type system + layout
 
 FONT_DIR = SKILL / "assets" / "fonts"
+
+
+def set_font_dir(arg: str | None) -> None:
+    """--fonts DIR: use DIR's copies of the three Remotion faces (same file names) for BOTH the PIL
+    layout and the browser, so maxw / face clearance stay solved on the faces actually rendered.
+    A face missing from DIR falls back to the bundled one. The kit's PIL faces (Anton / Playfair /
+    Barlow, `fonts_dir`) are not Remotion faces and are never read here."""
+    global FONT_DIR
+    if not arg:
+        return
+    d = Path(arg).expanduser().resolve()
+    if not d.is_dir():
+        sys.exit(f"[remokit] --fonts {d}: not a folder")
+    have = [fn for fn in (CLAIM_FILE, SERIF_FILE, MONO_FILE) if (d / fn).exists()]
+    if not have:
+        sys.exit(f"[remokit] --fonts {d}: none of {CLAIM_FILE}, {SERIF_FILE}, {MONO_FILE} found")
+    FONT_DIR = d
+    print(f"[remokit] fonts from {d} ({', '.join(have)}; others bundled)")
+
+
+def font_path(fn: str) -> Path:
+    p = FONT_DIR / fn
+    return p if p.exists() else SKILL / "assets" / "fonts" / fn
 CLAIM_FILE = "Archivo[wdth,wght].ttf"        # variable: wght 100-900, wdth 62-125
 SERIF_FILE = "InstrumentSerif-Italic.ttf"
 MONO_FILE = "JetBrainsMono[wght].ttf"
@@ -159,7 +189,7 @@ class Layout:
         th = THEME[kind]
         key = (kind, int(round(size)), wdth)
         if key not in self.cache:
-            f = self.ImageFont.truetype(str(FONT_DIR / th["file"]), int(round(size)))
+            f = self.ImageFont.truetype(str(font_path(th["file"])), int(round(size)))
             if th["wght"] is not None:
                 f.set_variation_by_axes([th["wght"], wdth or th["wdth"]])
             self.cache[key] = f
@@ -253,6 +283,11 @@ class Layout:
             gold = set(ln.get("gold", []))
             toks = []
             for i in ln["words"]:
+                if i >= len(wl):      # a line index past the shot's word list (e.g. retime kept an index of a word that
+                    #                   `vet --write` / cleanup dropped): skip it instead of crashing the build
+                    print(f"[remokit] WARN shot {shot.get('i')}: caption index {i} is past its {len(wl)} words; skipped "
+                          f"(re-run `introkit retime` or fix lines[].words)", flush=True)
+                    continue
                 t0 = wl[i]["w"][:1].upper() + wl[i]["w"][1:] if i in firsts else wl[i]["w"]
                 t = t0.upper() if THEME[kind]["upper"] else t0
                 tk = self.tok(kind, size, t, cap)
@@ -390,9 +425,9 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
     # the Remotion type system ships its own faces (assets/fonts, SIL OFL)
     fonts = {}
     for k, fn in (("claim", CLAIM_FILE), ("serif", SERIF_FILE), ("mono", MONO_FILE)):
-        p = FONT_DIR / fn
+        p = font_path(fn)
         dst = pub / "fonts" / fn
-        if not dst.exists() or dst.stat().st_size != p.stat().st_size:
+        if not dst.exists() or dst.stat().st_size != p.stat().st_size or dst.stat().st_mtime < p.stat().st_mtime:
             shutil.copy2(p, dst)
         fonts[k] = f"fonts/{fn}"
 
@@ -418,10 +453,18 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
             if not dst.exists():
                 before, after = ik.ffseek.video_seek_args(s["src_in"], n / fps + 0.5)
                 vf = "setsar=1" + (f",{grade}" if grade else "")
-                ik.run_decode([ff, "-y", "-hide_banner", "-loglevel", "error"],
-                              [*before, "-i", proj["src"], *after, "-vf", vf, "-frames:v", str(n),
-                               "-r", str(fps), "-an", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast",
-                               "-g", "10", "-pix_fmt", "yuv420p", *ik.BT709, str(dst)], proj.get("_hw"))
+                enc = seg_encoder(proj.get("_hw"))
+                head = [*before, "-i", proj["src"], *after, "-vf", vf, "-frames:v", str(n), "-r", str(fps), "-an"]
+                tail = ["-g", "10", "-pix_fmt", "yuv420p", *ik.BT709, str(dst)]
+                p = None
+                if enc[1] != "libx264":
+                    try:
+                        p = ik.run_decode([ff, "-y", "-hide_banner", "-loglevel", "error"], [*head, *enc, *tail], proj.get("_hw"))
+                    except (Exception, SystemExit) as exc:  # noqa: BLE001
+                        print(f"[remokit] nvenc segment failed ({exc}); libx264", flush=True)
+                if p is None or p.returncode:
+                    ik.run_decode([ff, "-y", "-hide_banner", "-loglevel", "error"],
+                                  [*head, "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", *tail], proj.get("_hw"))
                 got = ik.count_frames(ffprobe, dst)
                 if got != n:
                     dst.unlink(missing_ok=True)
@@ -491,7 +534,19 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
     pj = rw / "props.json"
     pj.write_text(json.dumps(props), encoding="utf-8")
     print(f"[remokit] prep -> {pj}  ({f0} frames, {f0 / fps:.3f} s, {clip_n} clips)")
+    if not 20.0 <= f0 / fps <= 34.0:
+        print(f"[remokit] WARN timeline {f0 / fps:.2f} s is outside the 20-34 s cold-open window "
+              "(B2 house style: 30-34 s); re-pick spans in sets.json, do not pad")
     return pj
+
+
+def seg_encoder(plan: dict | None) -> list[str]:
+    """Encoder for the frame-exact source segments (an INTERMEDIATE Remotion decodes; the
+    deliverable is always re-encoded libx264 CRF 15 in mux). NVENC when the kit's 1 s self-test
+    passed it (rule 049: prefer the GPU), near-lossless constant QP; else libx264 CRF 12."""
+    if (plan or {}).get("preview_encoder") == "h264_nvenc" and not os.environ.get("REMOKIT_NO_NVENC"):
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "constqp", "-qp", "12", "-bf", "0"]
+    return ["-c:v", "libx264", "-crf", "12", "-preset", "veryfast"]
 
 
 def speaker_tag(s, guest_name, cards, seen) -> dict:
@@ -503,7 +558,31 @@ def speaker_tag(s, guest_name, cards, seen) -> dict:
         return dict(name=guest_name, role=str(cards.get("title", "")).upper() if first else "")
     first = who not in seen
     seen.add(who)
-    return dict(name={"host": "HOST"}.get(who, who.upper()), role="HOST, THE ROLLUP" if first else "")
+    return dict(name=host_name(s, who, cards), role="HOST, THE ROLLUP" if first else "")
+
+
+HOST_NAMES = {"andy": "ANDY", "robbie": "ROBBIE", "rob": "ROBBIE", "robby": "ROBBIE"}
+
+
+def host_name(s, who: str, cards: dict) -> str:
+    """Host NAME for the tag (SKILL.md: host name + "HOST, THE ROLLUP"), never the literal role.
+    Order: the shot's `name`, then `cards.hosts[who]` (sets.json / project), then the kit's
+    rule-046 host keys (andy, robbie). A bare `who: "host"` (one-host structure) takes
+    `cards.host` or the only entry in `cards.hosts`; failing that it warns and shows HOST."""
+    if s.get("name"):
+        return str(s["name"]).upper()
+    hosts = {str(k).lower(): str(v) for k, v in (cards.get("hosts") or {}).items()}
+    if who in hosts:
+        return hosts[who].upper()
+    if who == "host":
+        if cards.get("host"):
+            return str(cards["host"]).upper()
+        if len(hosts) == 1:
+            return next(iter(hosts.values())).upper()
+        print(f"[remokit] WARN shot {s.get('i')}: who='host' with no host name; set cards.host "
+              "(or cards.hosts) in sets.json, or use who 'andy' / 'robbie' (rule 046)")
+        return "HOST"
+    return HOST_NAMES.get(who, who.upper())
 
 
 def card_props(proj, s, f0, lay) -> dict:
@@ -567,9 +646,21 @@ def remotion_common(a, props: Path) -> list[str]:
     args = [f"--props={props}", f"--public-dir={props.parent / 'public'}"]
     if a.browser or os.environ.get("REMOKIT_BROWSER"):
         args.append(f"--browser-executable={a.browser or os.environ['REMOKIT_BROWSER']}")
-    if a.gl:
-        args.append(f"--gl={a.gl}")
+    gl = gl_backend(a)
+    if gl:
+        args.append(f"--gl={gl}")
     return args
+
+
+def gl_backend(a) -> str | None:
+    """--gl wins; on Windows default to ANGLE (Chrome's GPU backend: the blur / clip-path /
+    blend-mode heavy composition renders on the graphics card instead of SwiftShader).
+    REMOKIT_GL overrides; `--gl swiftshader` forces CPU."""
+    if a.gl:
+        return a.gl
+    if os.environ.get("REMOKIT_GL"):
+        return os.environ["REMOKIT_GL"]
+    return "angle" if os.name == "nt" else None
 
 
 def cmd_render(ik, a, work) -> Path:
@@ -583,10 +674,13 @@ def cmd_render(ik, a, work) -> Path:
            "--image-format=jpeg", "--jpeg-quality=95"]
     if a.concurrency:
         cmd.append(f"--concurrency={a.concurrency}")
-    print("[remokit] remotion render ...", flush=True)
+    print("[remokit] remotion render ...", " ".join(c for c in cmd if c.startswith(("--gl", "--concurrency"))), flush=True)
+    import time
+    t0 = time.time()
     r = subprocess.run(cmd, cwd=REMOTION_DIR)
     if r.returncode:
         sys.exit("[remokit] remotion render failed")
+    print(f"[remokit] picture rendered in {time.time() - t0:.1f} s", flush=True)
     return out
 
 
@@ -601,8 +695,8 @@ def cmd_stills(ik, a, proj, work):
     if not node:
         sys.exit("[remokit] node not found")
     br = a.browser or os.environ.get("REMOKIT_BROWSER") or ""
-    r = subprocess.run([node, "tools/stills.mjs", str(props), str(props.parent / "public"), str(sd), frames, br],
-                       cwd=REMOTION_DIR)
+    r = subprocess.run([node, "tools/stills.mjs", str(props), str(props.parent / "public"), str(sd), frames, br,
+                        gl_backend(a) or ""], cwd=REMOTION_DIR)
     if r.returncode:
         sys.exit("[remokit] stills failed")
 
@@ -665,11 +759,12 @@ def main(argv=None):
     ap.add_argument("--at", default="0.5", help="stills: comma-separated timeline seconds")
     ap.add_argument("--concurrency", help="Remotion render concurrency (e.g. 8 or 50%%)")
     ap.add_argument("--browser", help="Chrome / Chromium executable for Remotion (else its own headless shell)")
-    ap.add_argument("--gl", help="Remotion --gl backend (angle, egl, swiftshader, ...)")
-    ap.add_argument("--fonts")
+    ap.add_argument("--gl", help="Remotion --gl backend (angle, egl, swiftshader, ...; default angle on Windows)")
+    ap.add_argument("--fonts", help="folder with replacement Remotion faces (same file names as assets/fonts)")
     ap.add_argument("--ffmpeg")
     ap.add_argument("--ffprobe")
     a = ap.parse_args(argv)
+    set_font_dir(a.fonts)
 
     ik = load_kit(find_kit(a.kit))
     proj, out_dir, work, words = load_project(ik, a)

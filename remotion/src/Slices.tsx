@@ -1,11 +1,9 @@
 import React from 'react';
-import {AbsoluteFill} from 'remotion';
+import {AbsoluteFill, useVideoConfig} from 'remotion';
 import {clamp, easeInQuart, easeOutExpo} from './util';
 
-const H = 1080;
-
 /** Uneven strip heights (deterministic) read as a cut, not a blind. */
-export const stripEdges = (n: number, seed: number) => {
+export const stripEdges = (n: number, seed: number, H: number) => {
 	const w = Array.from({length: n}, (_, k) => 0.55 + Math.abs(Math.sin((k + 1) * 12.9898 + seed * 78.233)) * 0.9);
 	const sum = w.reduce((a, b) => a + b, 0);
 	const edges = [0];
@@ -14,15 +12,15 @@ export const stripEdges = (n: number, seed: number) => {
 };
 
 /** Offset (px) of strip k when slicing OUT, f frames into an n-frame exit. */
-export const sliceOut = (f: number, k: number, n: number, dir: number) => {
+export const sliceOut = (f: number, k: number, n: number, dir: number, W = 1920) => {
 	const p = easeInQuart(clamp((f - k * 0.3) / Math.max(1, n - 1)));
-	return {x: (k % 2 === 0 ? 1 : -1) * dir * p * 2300, p};
+	return {x: (k % 2 === 0 ? 1 : -1) * dir * p * 1.2 * W, p};
 };
 
 /** Offset of strip k when slicing IN, landing exactly at f = n. */
-export const sliceIn = (f: number, k: number, n: number, dir: number) => {
+export const sliceIn = (f: number, k: number, n: number, dir: number, W = 1920) => {
 	const p = easeOutExpo(clamp((f - k * 0.35) / Math.max(1, n - 2.8)));
-	return {x: (k % 2 === 0 ? -1 : 1) * dir * (1 - p) * 2300, p: 1 - p};
+	return {x: (k % 2 === 0 ? -1 : 1) * dir * (1 - p) * 1.2 * W, p: 1 - p};
 };
 
 export const Slices: React.FC<{
@@ -32,7 +30,8 @@ export const Slices: React.FC<{
 	edge: string;
 	children: React.ReactNode;
 }> = ({n, seed, offset, edge, children}) => {
-	const e = stripEdges(n, seed);
+	const {height: H} = useVideoConfig();
+	const e = stripEdges(n, seed, H);
 	return (
 		<AbsoluteFill style={{backgroundColor: '#000', overflow: 'hidden'}}>
 			{Array.from({length: n}).map((_, k) => {

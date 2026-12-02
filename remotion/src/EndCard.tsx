@@ -12,8 +12,8 @@ export const EndCard: React.FC<{shot: EndShot; props: IntroProps}> = ({shot, pro
 	const push = 1 + 0.03 * easeInOutCos(f / Math.max(1, shot.frames - 1));
 	const w = shot.logoW;
 	const h = (shot.logoH * w) / Math.max(1, shot.logoW);
-	const x = (1920 - w) / 2;
-	const y = 350;
+	const x = (props.width - w) / 2;
+	const y = Math.round(props.height * 0.324); // 350 px at 1080
 	const reveal = easeOutExpo(t / 0.5);
 	const sweep = clamp((t - 0.35) / 0.7);
 	const logoUrl = staticFile(shot.logo);
@@ -61,7 +61,7 @@ export const EndCard: React.FC<{shot: EndShot; props: IntroProps}> = ({shot, pro
 							style={{
 								position: 'absolute',
 								left: 0,
-								width: 1920,
+								width: props.width,
 								top: y + h + 70,
 								textAlign: 'center',
 								fontFamily: MONO_FAMILY,

@@ -1,14 +1,12 @@
 import React from 'react';
-import {AbsoluteFill, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Freeze, Img, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import type {ClipShot, IntroProps, Rect} from './types';
 import {clamp, easeInOutCos, easeOutExpo, easeOutQuint, keyColour, lerpRect, widenRect} from './util';
 import {Captions, highlightOnsets} from './Captions';
 import {Tag} from './Tag';
 
-const W = 1920;
-const H = 1080;
-
 export const Plate: React.FC<{shot: ClipShot; rect: Rect; filter?: string}> = ({shot, rect, filter}) => {
+	const {width: W, height: H} = useVideoConfig();
 	const sx = W / rect.w;
 	const sy = H / rect.h;
 	return (
@@ -54,6 +52,7 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 	f,
 	captions = true,
 }) => {
+	const {width: W, height: H} = props;
 	const t = f / props.fps;
 	const rect = plateRect(shot, f, props);
 	const scrimOpacity = clamp((t - shot.firstWord + 0.1) / 0.4);
@@ -90,24 +89,28 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 
 export const Clip: React.FC<{shot: ClipShot; props: IntroProps}> = ({shot, props}) => {
 	const f = useCurrentFrame();
-	// the very first frame of the open tears open from a key-coloured line (one picture, so the
-	// kit's "exactly one face" framing gate still sees a single face on every frame)
+	const {width: W, height: H} = props;
+	// Shot entry of the very first shot: an 8-frame key-coloured horizontal iris, NOT the 9-strip
+	// slice used on the cuts. One unsplit picture on every frame, so the kit's FRAMING gate (YuNet
+	// on frames 0, 3, 6 ... of every shot: exactly one face, head/chin margins) still sees one whole
+	// face; nine strips flying in would fragment the face on the sampled frames 0, 3 and 6.
 	if (shot.index === 0 && f < 8) {
 		const o = easeOutExpo((f + 1) / 8);
-		const half = 540 * o;
+		const mid = H / 2;
+		const half = mid * o;
 		const edge = keyColour(0);
 		return (
 			<AbsoluteFill style={{backgroundColor: '#000'}}>
-				<AbsoluteFill style={{clipPath: `inset(${(540 - half).toFixed(1)}px 0 ${(540 - half).toFixed(1)}px 0)`}}>
+				<AbsoluteFill style={{clipPath: `inset(${(mid - half).toFixed(1)}px 0 ${(mid - half).toFixed(1)}px 0)`}}>
 					<ClipBody shot={shot} props={props} f={f} />
 				</AbsoluteFill>
-				{[540 - half, 540 + half].map((y, j) => (
+				{[mid - half, mid + half].map((y, j) => (
 					<div
 						key={j}
 						style={{
 							position: 'absolute',
 							left: 0,
-							width: 1920,
+							width: W,
 							top: y - 2,
 							height: 4,
 							background: edge,

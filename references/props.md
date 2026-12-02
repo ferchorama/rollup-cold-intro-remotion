@@ -1,6 +1,6 @@
 # Props contract (remokit prep → Remotion)
 
-`<out>/work/remotion/props.json`, served with `<out>/work/remotion/public/` as Remotion's public dir.
+`<out>/work/<name>/remotion/props.json`, served with `<out>/work/<name>/remotion/public/` as Remotion's public dir.
 Types live in `remotion/src/types.ts`; this is the summary.
 
 ```
@@ -12,6 +12,7 @@ ClipShot  { kind "clip", i, from, frames, video "seg/sNN_<hash>.mp4" (full sourc
             srcW, srcH, rect0 {x,y,w,h} (start crop), rect1 (push end crop | null), ease,
             side, scrim, matte, hasMatte, firstWord, words[], pages[{page,start}],
             textBox [x0,x1], index (clip order), last, tag {name, role} }
+            (tag.name = guest cards.name / host cards.hosts[who]; role = title or "HOST, THE ROLLUP" on first shot)
 Word      { i, text, kind anton|playfair|barlow, size, wght, wdth, colour, gold,
             page, x (pen), top, lh, asc, ink [x0,y0,x1,y1], t, e }
 BlackShot { kind "black", i, from, frames, index, final, prev (clip i | null), next (clip i | null) }
@@ -25,3 +26,6 @@ EndShot   { kind "end", i, from, frames, logo, logoW, logoH, tagline }
   `push`); Remotion eases rect0 → rect1 with the kit's cosine and only ever widens it.
 - `beat` = low-end energy of the music bed, `onset` = decayed spectral-flux hits; both drive
   only zoom-out micro-pulses.
+
+- `fps` / `width` / `height` come from the framed project; every component sizes itself from
+  them (`useVideoConfig` / props), nothing assumes 1920×1080.

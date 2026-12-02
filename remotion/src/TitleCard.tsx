@@ -18,7 +18,7 @@ export const TitleCard: React.FC<{shot: CardShot; props: IntroProps; clips: Map<
 	const S = shot.nameSize;
 	const lineH = S * 0.96;
 	const blockH = shot.name.length * lineH;
-	const top0 = 540 - blockH / 2 - 30;
+	const top0 = props.height / 2 - blockH / 2 - 30;
 	const typed = Math.max(0, Math.floor((f - 16) * 1.5));
 	const rule = easeOutExpo((t - 0.3) / 0.5);
 	return (
