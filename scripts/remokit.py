@@ -91,6 +91,9 @@ def load_project(ik, a) -> tuple[dict, Path, Path, dict]:
 
     proj["src"] = rp(proj["src"])
     ik.apply_asset_defaults(proj)
+    # cue name ('pressure') -> path, exactly as `introkit build --music` resolves it;
+    # --music is the per-run override of the project's choice
+    proj["music"] = ik.resolve_music(getattr(a, "music", None) or proj.get("music"))
     for k in ("music", "logo", "fonts_dir"):
         if proj.get(k):
             proj[k] = rp(proj[k])
@@ -656,6 +659,9 @@ def main(argv=None):
     ap.add_argument("--grain", type=float, default=0.035, help="film grain amount, 0 = off (default 0.035)")
     ap.add_argument("--impact-sfx", action="store_true", help="add the kit's deep boom on every cut (opt-in; B2 is music only)")
     ap.add_argument("--suffix", default="_RX", help="file-name suffix of the deliverable (default _RX)")
+    ap.add_argument("--music", metavar="CUE",
+                    help="soundtrack for this run: a cue key (see `../rollup-cold-intro/scripts/music.py "
+                         "--list`), a cue file name, or a path. Overrides the project's music")
     ap.add_argument("--at", default="0.5", help="stills: comma-separated timeline seconds")
     ap.add_argument("--concurrency", help="Remotion render concurrency (e.g. 8 or 50%%)")
     ap.add_argument("--browser", help="Chrome / Chromium executable for Remotion (else its own headless shell)")
