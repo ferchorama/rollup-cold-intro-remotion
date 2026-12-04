@@ -528,9 +528,19 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
             sys.exit(f"[remokit] unknown shot kind {s['kind']}")
         f0 += n
 
+    if getattr(a, "hold_tags", False):
+        hold_tag_runs(shots_out)
+    if getattr(a, "plain_jumps", False):
+        # a clip straight after a clip of the same speaker (a jump cut inside a beat) is a plain cut:
+        # no settle-in, no light pass. The first shot of each person keeps its entry; slice cuts stay.
+        for prev, cur in zip(shots_out, shots_out[1:]):
+            if (prev.get("kind") == "clip" and cur.get("kind") == "clip"
+                    and (prev.get("tag") or {}).get("name") == (cur.get("tag") or {}).get("name")):
+                cur["plainCut"] = True
     beat, onset = music_envelope(ik, ff, proj["music"], fps, f0) if proj.get("music") else ([0.0] * f0, [0.0] * f0)
     props = dict(name=proj["name"], fps=fps, width=W, height=H, durationInFrames=f0, shots=shots_out,
-                 beat=beat, onset=onset, fonts=fonts, grain=float(a.grain), intensity=float(a.intensity))
+                 beat=beat, onset=onset, fonts=fonts, grain=float(a.grain), intensity=float(a.intensity),
+                 steady=bool(getattr(a, "steady", False)))
     pj = rw / "props.json"
     pj.write_text(json.dumps(props), encoding="utf-8")
     print(f"[remokit] prep -> {pj}  ({f0} frames, {f0 / fps:.3f} s, {clip_n} clips)")
@@ -547,6 +557,31 @@ def seg_encoder(plan: dict | None) -> list[str]:
     if (plan or {}).get("preview_encoder") == "h264_nvenc" and not os.environ.get("REMOKIT_NO_NVENC"):
         return ["-c:v", "h264_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "constqp", "-qp", "12", "-bf", "0"]
     return ["-c:v", "libx264", "-crf", "12", "-preset", "veryfast"]
+
+
+def hold_tag_runs(shots_out: list) -> None:
+    """--hold-tags: consecutive clip shots (jump cuts, no black between) with the same tag name share
+    one tag. It types on once at the run's first shot (keeping that shot's role line) and holds,
+    fading only at the run's end, instead of re-typing on every piece."""
+    k = 0
+    while k < len(shots_out):
+        s = shots_out[k]
+        name = (s.get("tag") or {}).get("name") if s.get("kind") == "clip" else None
+        if not name:
+            k += 1
+            continue
+        j = k
+        while (j + 1 < len(shots_out) and shots_out[j + 1].get("kind") == "clip"
+               and (shots_out[j + 1].get("tag") or {}).get("name") == name):
+            j += 1
+        start = s["from"]
+        total = shots_out[j]["from"] + shots_out[j]["frames"] - start
+        for m in range(k, j + 1):
+            shots_out[m]["tag"] = dict(s["tag"])
+            shots_out[m]["tagFrom"] = shots_out[m]["from"] - start
+            shots_out[m]["tagTotal"] = total
+            shots_out[m]["tagIndex"] = s["index"]   # one accent colour for the whole run
+        k = j + 1
 
 
 def speaker_tag(s, guest_name, cards, seen) -> dict:
@@ -751,6 +786,14 @@ def main(argv=None):
     ap.add_argument("--out", help="deliverables folder (default as introkit: <source folder>/intros)")
     ap.add_argument("--intensity", type=float, default=1.0, help="motion intensity 0..1.5 (default 1.0)")
     ap.add_argument("--grain", type=float, default=0.035, help="film grain amount, 0 = off (default 0.035)")
+    ap.add_argument("--steady", action="store_true",
+                    help="keep the plate still once a shot has settled: no highlight kick, no music-onset pulse "
+                         "(shot entries, slice cuts and the scripted push are kept)")
+    ap.add_argument("--hold-tags", action="store_true",
+                    help="speaker tag types on once per run of same-speaker jump cuts and holds, instead of re-typing on every piece")
+    ap.add_argument("--plain-jumps", action="store_true",
+                    help="jump cuts within one speaker's run are plain cuts (no settle-in, no light pass); "
+                         "each person's first entry and the slice cuts between people are kept")
     ap.add_argument("--impact-sfx", action="store_true", help="add the kit's deep boom on every cut (opt-in; B2 is music only)")
     ap.add_argument("--suffix", default="_RX", help="file-name suffix of the deliverable (default _RX)")
     ap.add_argument("--music", metavar="CUE",

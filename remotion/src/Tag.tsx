@@ -3,10 +3,13 @@ import type {ClipShot} from './types';
 import {clamp, easeOutExpo, keyColour, MONO_FAMILY} from './util';
 
 /** Mono speaker tag, typed on at the top of the text side (never over the face). */
-export const Tag: React.FC<{shot: ClipShot; f: number; fps: number}> = ({shot, f, fps}) => {
+export const Tag: React.FC<{shot: ClipShot; f: number; fps: number}> = ({shot, f: local, fps}) => {
+	// --hold-tags: count from the start of this speaker's run of jump-cut pieces, fade only at the run's end
+	const f = local + (shot.tagFrom ?? 0);
+	const total = shot.tagTotal ?? shot.frames;
 	const name = shot.tag?.name;
 	if (!name) return null;
-	const ACCENT = keyColour(shot.index);
+	const ACCENT = keyColour(shot.tagIndex ?? shot.index);
 	const role = shot.tag.role || '';
 	const start = 5;
 	const k = (f - start) * 1.6; // characters typed so far
@@ -18,7 +21,7 @@ export const Tag: React.FC<{shot: ClipShot; f: number; fps: number}> = ({shot, f
 	const cursorOn = !done || (f - doneAt < 12 && Math.floor(f / 4) % 2 === 0);
 	const right = shot.side === 'right';
 	const bar = easeOutExpo((f - start) / 14);
-	const fade = 1 - clamp((f - (shot.frames - 6)) / 6);
+	const fade = 1 - clamp((f - (total - 6)) / 6);
 	const align: React.CSSProperties = right ? {right: 96, textAlign: 'right'} : {left: 96, textAlign: 'left'};
 	return (
 		<div style={{position: 'absolute', top: 92, ...align, opacity: fade, fontFamily: MONO_FAMILY}}>

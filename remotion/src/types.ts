@@ -48,6 +48,12 @@ export type ClipShot = {
 	index: number;
 	last: boolean;
 	tag: {name?: string; role?: string};
+	/** --hold-tags: frames since this speaker's tag run began, and the run's length (tag types once, holds across jump cuts) */
+	tagFrom?: number;
+	tagTotal?: number;
+	tagIndex?: number;
+	/** --plain-jumps: same-speaker jump cut, no entry animation */
+	plainCut?: boolean;
 };
 
 export type BlackShot = {
@@ -100,4 +106,6 @@ export type IntroProps = {
 	fonts: {claim: string; serif: string; mono: string};
 	grain: number;
 	intensity: number;
+	/** --steady: no highlight kick / music-onset pulse on the plate once a shot has settled */
+	steady?: boolean;
 };

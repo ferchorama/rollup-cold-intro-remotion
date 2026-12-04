@@ -36,12 +36,12 @@ export const plateRect = (shot: ClipShot, f: number, props: IntroProps, entry = 
 	const base = shot.rect1 ? lerpRect(shot.rect0, shot.rect1, shot.ease === 'linear' ? p : easeInOutCos(p)) : shot.rect0;
 	if (shot.hasMatte) return base; // a matte hides a 2nd person: never widen past it
 	let kick = 0;
-	for (const g of highlightOnsets(shot, props.fps)) {
+	if (!props.steady) for (const g of highlightOnsets(shot, props.fps)) {
 		const d = f - g;
 		if (d >= 0 && d < 16) kick = Math.max(kick, 0.03 * Math.sin(Math.PI * (d / 16)) * Math.exp(-d / 7));
 	}
-	const settleIn = entry ? 0.055 * (1 - easeOutQuint(f / 14)) : 0;
-	const onset = props.onset[shot.from + f] ?? 0;
+	const settleIn = entry && !shot.plainCut ? 0.055 * (1 - easeOutQuint(f / 14)) : 0;
+	const onset = props.steady ? 0 : props.onset[shot.from + f] ?? 0;
 	return widenRect(base, props.intensity * (settleIn + kick + 0.007 * onset), shot.srcW, shot.srcH);
 };
 
@@ -55,9 +55,9 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 	const {width: W, height: H} = props;
 	const t = f / props.fps;
 	const rect = plateRect(shot, f, props);
-	const scrimOpacity = clamp((t - shot.firstWord + 0.1) / 0.4);
+	const scrimOpacity = shot.plainCut ? 1 : clamp((t - shot.firstWord + 0.1) / 0.4);
 	// a single soft light pass across the plate as the shot opens
-	const sweep = clamp(f / 16);
+	const sweep = shot.plainCut ? 1 : clamp(f / 16);
 	return (
 		<AbsoluteFill style={{backgroundColor: '#000'}}>
 			{/* Freeze pins the source frame to f, so a frozen ClipBody inside a Cut shows the right picture */}
