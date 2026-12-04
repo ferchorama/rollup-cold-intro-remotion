@@ -125,6 +125,44 @@ Options: `--intensity 0..1.5` (motion strength, default 1), `--grain 0..0.1` (de
 the PIL layout and the browser; missing ones fall back to `assets/fonts/`), `--out`.
 Partial runs: `prep`, `render`, `audio`, `mux`.
 
+Calm-plate switches (all off by default; the house look below turns all four on):
+
+| Flag | Removes | Keeps |
+|---|---|---|
+| `--steady` | the 3 % plate kick on each highlight landing and the music-onset pulse | shot entries, slice cuts, any scripted `push` |
+| `--plain-jumps` | the settle-in zoom + light pass on jump cuts inside one speaker's run | each person's first entry, slice cuts between people |
+| `--hold-tags` | the speaker tag re-typing on every jump-cut piece; it types on once per same-speaker run and holds | tag on each new speaker |
+| `--no-sweep` | the diagonal warm light pass across the plate at shot entry (all shots) | slice cuts, the caption sheen on highlight bars |
+
+### House look (operator-approved default for Rollup deliveries, Andy Tang D11, 2026-12-04)
+
+The operator rejected camera zooms, beat pulses, the diagonal light pass and re-typing tags as
+distracting while someone talks. Unless the brief asks for the energetic look, build with:
+
+```
+python scripts/remokit.py build --project P.framed.json --words words_X.json --steady --hold-tags --plain-jumps --no-sweep
+```
+
+and, in the framed project, before building:
+
+- **One locked crop per speaker run.** Every clip of the same `who` in a run shares one
+  `crop_x/crop_y/crop_w/crop_h`, `side` and `maxw`; set `push: null` on **every** clip (guest
+  shots too). `frame` picks a crop per shot, which reads as a camera reframe on each jump cut;
+  override it. Choose the crop from stills sampled across the whole run so gestures and head
+  movement stay inside the frame.
+- **Captions on the side away from the face.** With the face in the left third, `side: right`
+  and narrow `maxw` (~760) so the text box (`W - 96 - maxw - 48`) clears the face; check with
+  `stills`.
+- **Operator-supplied crops:** if the operator sends a cropped snapshot, find its exact source
+  rect by template matching it against the full frame (pixel-exact, e.g. 608/64/1301x732) and
+  use it as given. Do not round it to the project crop.
+- **Prove it:** besides the kit QC, measure frame-to-frame change on a static background patch
+  per speaker run (should be grain level, ~1-5 on 0-255), and grab the tag area either side of
+  every jump cut (it should be identical).
+- **Stitch:** the hook comes out of the kit at -14 LUFS; stitch with `stitch.py ... --level off`
+  and a subscribe clip already gained to match (e.g. `subscribe_gain-1.27dB.mp4`). Otherwise the
+  default `--level segment` turns the hook down ~6 dB.
+
 `cards.portrait_image` (kit rule 016) belongs to the kit's PIL title card only; the Remotion
 title card is drawn over live footage of the first guest clip by design, so remokit prints a
 note and ignores it. The kit's PIL faces (`fonts_dir`: Anton / Playfair / Barlow) are likewise
@@ -155,13 +193,13 @@ onset, page reveal 40 ms early, face-anchored push-in.
 | Element | Treatment |
 |---|---|
 | Claim (`anton`) | **Archivo Black, expanded** (wght 900, wdth 125). Born at wght 160 / narrow, swells to full weight and width while it rises with one overshoot; a key-coloured outline echo blasts outward and dies; hard key-coloured offset shadow. Long words flex the **width axis** (down to 72) to fit `maxw` — the size never shrinks per line (rule 050). |
-| Highlight (`gold` word) | Same birth, then a **solid colour bar** slams across behind it (from the outer edge) and the word **knocks out to ink black**; one sheen pass. The plate kicks out 3 % on the landing. |
+| Highlight (`gold` word) | Same birth, then a **solid colour bar** slams across behind it (from the outer edge) and the word **knocks out to ink black**; one sheen pass. The plate kicks out 3 % on the landing (off with `--steady`). |
 | Voice (`playfair`) | **Instrument Serif Italic**, letters written on one by one out of soft focus, tinted with the shot's key colour. |
 | Support (`barlow`) | Archivo SemiBold caps in the key colour, wiped up out of the baseline. |
 | Page change | previous page lifts 22 % of a line, blurs and fades in 7 frames, word by word. |
 | Colour | Palette `#FF3D8B #2EE6FF #C8FF3A #F2B53A #A07CFF #FF7A2F`. Each clip gets a key + partner colour (cycled by clip order); highlight bars alternate key/partner by page. Gold `#F2B53A` stays the brand accent on cards. |
 | Speaker tag | JetBrains Mono, typed on at the top of the text side with a block cursor: guest name + title on the first guest shot (`cards.name` / `cards.title`), host **name** (`cards.hosts[who]`, else ANDY / ROBBIE from the `who` key) + "HOST, THE ROLLUP" on that host's first shot; later shots show the name only. |
-| Shot entry | the plate settles from 5.5 % wider (zoom-out only) with one warm light pass. The very first shot of the open **tears open from a key-coloured horizontal line (8-frame iris)** instead of the 9-strip slice used on cuts: the kit's FRAMING gate samples frames 0, 3, 6 … of every shot and needs exactly one whole face, which nine flying strips would break. |
+| Shot entry | the plate settles from 5.5 % wider (zoom-out only) with one warm light pass (`--no-sweep` drops the pass, `--plain-jumps` drops both on same-speaker jump cuts). The very first shot of the open **tears open from a key-coloured horizontal line (8-frame iris)** instead of the 9-strip slice used on cuts: the kit's FRAMING gate samples frames 0, 3, 6 … of every shot and needs exactly one whole face, which nine flying strips would break. |
 | Cuts (the kit's black gaps) | **slice cut**: the outgoing frame (with its captions) splits into 9 uneven strips that fire off in alternating directions with motion blur and coloured leading edges; the incoming first frame slices in to land exactly on the cut. Final tail slices out, then clean black for the music fade. |
 | Title card (`card` shots) | live, darkened footage of the first guest clip (its verified framing), name morphing hairline → expanded black letter by letter on the text side, title typed in mono gold. |
 | End card (`end`) | logo forged out of blur and light, one sweep, mono tagline. |

@@ -57,7 +57,7 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 	const rect = plateRect(shot, f, props);
 	const scrimOpacity = shot.plainCut ? 1 : clamp((t - shot.firstWord + 0.1) / 0.4);
 	// a single soft light pass across the plate as the shot opens
-	const sweep = shot.plainCut ? 1 : clamp(f / 16);
+	const sweep = shot.plainCut || props.noSweep ? 1 : clamp(f / 16);
 	return (
 		<AbsoluteFill style={{backgroundColor: '#000'}}>
 			{/* Freeze pins the source frame to f, so a frozen ClipBody inside a Cut shows the right picture */}

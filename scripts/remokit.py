@@ -540,7 +540,7 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
     beat, onset = music_envelope(ik, ff, proj["music"], fps, f0) if proj.get("music") else ([0.0] * f0, [0.0] * f0)
     props = dict(name=proj["name"], fps=fps, width=W, height=H, durationInFrames=f0, shots=shots_out,
                  beat=beat, onset=onset, fonts=fonts, grain=float(a.grain), intensity=float(a.intensity),
-                 steady=bool(getattr(a, "steady", False)))
+                 steady=bool(getattr(a, "steady", False)), noSweep=bool(getattr(a, "no_sweep", False)))
     pj = rw / "props.json"
     pj.write_text(json.dumps(props), encoding="utf-8")
     print(f"[remokit] prep -> {pj}  ({f0} frames, {f0 / fps:.3f} s, {clip_n} clips)")
@@ -789,6 +789,8 @@ def main(argv=None):
     ap.add_argument("--steady", action="store_true",
                     help="keep the plate still once a shot has settled: no highlight kick, no music-onset pulse "
                          "(shot entries, slice cuts and the scripted push are kept)")
+    ap.add_argument("--no-sweep", action="store_true",
+                    help="no diagonal light pass across the plate at a shot's entry (slice cuts and caption sheen are kept)")
     ap.add_argument("--hold-tags", action="store_true",
                     help="speaker tag types on once per run of same-speaker jump cuts and holds, instead of re-typing on every piece")
     ap.add_argument("--plain-jumps", action="store_true",

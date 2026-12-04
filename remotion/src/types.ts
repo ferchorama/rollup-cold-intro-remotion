@@ -108,4 +108,6 @@ export type IntroProps = {
 	intensity: number;
 	/** --steady: no highlight kick / music-onset pulse on the plate once a shot has settled */
 	steady?: boolean;
+	/** --no-sweep: no diagonal light pass across the plate at a shot entry */
+	noSweep?: boolean;
 };
