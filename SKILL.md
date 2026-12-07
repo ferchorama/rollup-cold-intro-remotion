@@ -230,10 +230,10 @@ onset, page reveal 40 ms early, face-anchored push-in.
 
 ## Troubleshooting
 
-- `error: uv trampoline failed to spawn Python child process` (any kit command) → the kit
-  folder was copied / moved and its venv still points at the old Python. Repair in place, no
-  reinstall: `uv venv --python <kit>\.rollup-intro-env\python\cpython-3.11.<n>-windows-x86_64-none\python.exe
-  --allow-existing --prompt rollup-intro <kit>\.rollup-intro-env\venv` (keeps every package).
+- `error: uv trampoline failed to spawn Python child process` (any kit command) → the project
+  folder was copied / moved and the env still points at the old Python. Repair in place, no
+  reinstall: `uv venv --python <work>\.rollup-env\cold-intro\python\cpython-3.11.<n>-windows-x86_64-none\python.exe
+  --allow-existing --prompt rollup-intro <work>\.rollup-env\cold-intro\venv` (keeps every package).
 - `WARN timeline … outside the 20-34 s` → re-pick or trim spans in `sets.json`; never pad.
 - `WARN shot N: who='host' with no host name` → add `cards.hosts` / `cards.host` to sets.json.
 

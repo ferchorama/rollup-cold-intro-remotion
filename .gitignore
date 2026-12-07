@@ -7,6 +7,12 @@
 #  Everything below is machine-local, generated, or a backup.
 # ============================================================
 
+# ---- one-folder tool environment ---------------------------
+# The kit's env lives in the PROJECT: <work>/.rollup-env/cold-intro/ (owned by the
+# sibling rollup-cold-intro skill). .rollup-env/ is ignored for the legacy case.
+.rollup-env/
+.rollup-intro-env/
+
 # ---- Node / Remotion toolchain -----------------------------
 # `npm ci` in remotion/ rebuilds this from package-lock.json.
 # .remotion/ is Remotion's browser + bundle cache; out/ holds

@@ -15,6 +15,8 @@ loudness / speech / end-fade contract and number stays exactly the kit's.
     python scripts/remokit.py mux ...     (picture + AAC -> deliverable)
 
 The kit is found via --kit, $ROLLUP_INTRO_KIT, or the sibling folder ../rollup-cold-intro.
+The kit's environment lives in the project being worked on (<work>/.rollup-env/cold-intro),
+never inside the kit folder.
 """
 from __future__ import annotations
 
@@ -61,8 +63,11 @@ def maybe_reexec(argv: list[str]) -> None:
     if os.environ.get("REMOKIT_NO_REEXEC"):
         sys.exit("[remokit] numpy + Pillow are required (run the kit's setup first)")
     kit = find_kit(_kit_arg(argv))
-    home = Path(os.environ.get("ROLLUP_INTRO_HOME", kit / ".rollup-intro-env"))
-    py = home / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    # The kit's environment lives in the project, not in the kit folder.
+    sys.path.insert(0, str(kit / "scripts"))
+    import workenv  # noqa: E402
+    home = workenv.env_home()
+    py = workenv.venv_python(home)
     if not py.exists():
         sys.exit(f"[remokit] numpy/Pillow missing and no kit venv at {py}; run the kit's setup.ps1 / setup.sh")
     env = dict(os.environ, REMOKIT_NO_REEXEC="1", INTROKIT_NO_REEXEC="1")
