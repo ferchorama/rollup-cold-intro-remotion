@@ -3,6 +3,8 @@ usage: cadence.py FILE START DUR X Y W H [fps]"""
 import subprocess, sys
 import numpy as np
 
+if len(sys.argv) < 8 or sys.argv[1] in ("-h", "--help"):
+    sys.exit(__doc__)
 f, t0, dur, x, y, w, h = sys.argv[1], *map(float, sys.argv[2:4]), *map(int, sys.argv[4:8])
 fps = sys.argv[8] if len(sys.argv) > 8 else None
 vf = f"crop={w}:{h}:{x}:{y},scale={w//4}:{h//4},format=gray"
