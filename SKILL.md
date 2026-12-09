@@ -56,6 +56,22 @@ every gap moves 1:1 with that gain, so the solve is exact in one step; the build
 `music_rms_db` wins (no solve); per-shot `duck` keys are ignored. `music_steady: false` brings back the
 old B2 per-shot duck (only if the operator asks for it).
 
+## Where your files go
+
+Never inside this skill's folder. Pick the project folder in this order:
+1. **A folder the user names** for this job: use it.
+2. **Otherwise `process_root`** in `~/.rollup-local.json`, the one per-machine settings file every Rollup
+   skill reads (also `ROLLUP_PROCESS_ROOT` as an environment variable).
+3. **Still unknown:** ask the user once where guest intro projects should live, then save the answer so no
+   later session asks again:
+   `python -c "import json,os,sys;p=os.path.expanduser('~/.rollup-local.json');d=json.load(open(p)) if os.path.exists(p) else {};d['process_root']=sys.argv[1];json.dump(d,open(p,'w'),indent=2)" "<their folder>"`
+
+Inside it, one self-contained folder per guest, `<process root>/<Guest>/`, laid out as in
+"Project folder" below (sources, transcript, project files, `intros/` deliverables). If the guest's
+source video already sits in such a folder, that folder is the project.
+Venvs, model caches and toolchains go in the project folder too, never in the skill or the user profile.
+Say the folder you used in your reply.
+
 ## Read first (this skill is the picture layer only)
 
 Everything editorial lives in the kit. Before choosing a single line, read, in `rollup-cold-intro/`:
