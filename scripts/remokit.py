@@ -14,7 +14,7 @@ loudness / speech / end-fade contract and number stays exactly the kit's.
     python scripts/remokit.py render ...  (Remotion picture only, needs prep)
     python scripts/remokit.py mux ...     (picture + AAC -> deliverable)
 
-The kit is found via --kit, $ROLLUP_INTRO_KIT, or the sibling folder ../rollup-cold-intro.
+The kit ships inside this skill (./rollup-cold-intro); --kit <folder> overrides it for kit development.
 The kit's environment lives in the project being worked on (<work>/.rollup-env/cold-intro),
 never inside the kit folder.
 """
@@ -36,11 +36,17 @@ REMOTION_DIR = SKILL / "remotion"
 
 # --------------------------------------------------------------------------- kit + interpreter
 
+#: The kit is bundled: this skill is complete on its own and never looks outside its folder.
+#: The folder keeps the name "rollup-cold-intro" on purpose: the kit derives its per-project
+#: env slug from it (<work>/.rollup-env/cold-intro), so existing projects keep their toolchain.
+BUNDLED_KIT = SKILL / "rollup-cold-intro"
+
+
 def find_kit(arg: str | None) -> Path:
-    for c in (arg, os.environ.get("ROLLUP_INTRO_KIT"), str(SKILL.parent / "rollup-cold-intro")):
-        if c and (Path(c).expanduser() / "scripts" / "introkit.py").exists():
-            return Path(c).expanduser().resolve()
-    sys.exit("[remokit] cannot find the rollup-cold-intro kit: pass --kit <folder> or set ROLLUP_INTRO_KIT")
+    c = Path(arg).expanduser() if arg else BUNDLED_KIT
+    if (c / "scripts" / "introkit.py").exists():
+        return c.resolve()
+    sys.exit(f"[remokit] kit not found at {c} (the skill copy is incomplete: re-clone it)")
 
 
 def _kit_arg(argv: list[str]) -> str | None:
@@ -53,31 +59,45 @@ def _kit_arg(argv: list[str]) -> str | None:
 
 
 def maybe_reexec(argv: list[str]) -> None:
-    """Run inside the kit's uv venv (numpy, Pillow, the kit's ffmpeg) when this interpreter lacks them."""
-    try:
-        import numpy  # noqa: F401
-        import PIL  # noqa: F401
-        return
-    except ImportError:
-        pass
+    """Always run inside the project's kit venv when it exists, whatever interpreter launched us.
+
+    The caption layout is solved with Pillow/FreeType (ink boxes, the claim word's wdth axis). A different
+    Pillow draws different type: measured 2026-12-08, system Pillow 11.3 / FreeType 2.13 vs the venv's
+    Pillow 13.0 / FreeType 2.14 moved claim words 1-9 px and changed PROGRAMMABLE's wdth 73 -> 72
+    (SSIM 0.97 on that page). Pinning the venv keeps the look identical on every machine and re-render."""
     if os.environ.get("REMOKIT_NO_REEXEC"):
-        sys.exit("[remokit] numpy + Pillow are required (run the kit's setup first)")
+        return
     kit = find_kit(_kit_arg(argv))
     # The kit's environment lives in the project, not in the kit folder.
     sys.path.insert(0, str(kit / "scripts"))
     import workenv  # noqa: E402
-    home = workenv.env_home()
-    py = workenv.venv_python(home)
-    if not py.exists():
-        sys.exit(f"[remokit] numpy/Pillow missing and no kit venv at {py}; run the kit's setup.ps1 / setup.sh")
-    env = dict(os.environ, REMOKIT_NO_REEXEC="1", INTROKIT_NO_REEXEC="1")
-    sys.exit(subprocess.run([str(py), str(Path(__file__).resolve()), *argv], env=env).returncode)
+    try:
+        py = workenv.venv_python(workenv.env_home())
+    except Exception:
+        py = None
+    if py is not None and py.exists():
+        if os.path.normcase(str(Path(sys.executable).resolve())) == os.path.normcase(str(py.resolve())):
+            return
+        env = dict(os.environ, REMOKIT_NO_REEXEC="1", INTROKIT_NO_REEXEC="1")
+        sys.exit(subprocess.run([str(py), str(Path(__file__).resolve()), *argv], env=env).returncode)
+    try:
+        import numpy  # noqa: F401
+        import PIL  # noqa: F401
+    except ImportError:
+        sys.exit(f"[remokit] no kit venv at {py} and numpy/Pillow missing: run rollup-cold-intro/setup.ps1 -Work <project>")
+    print(f"[remokit] WARN no project venv at {py}: using {sys.executable} (Pillow {PIL.__version__}); caption "
+          "metrics can differ from venv builds. Set ROLLUP_WORK_DIR to the project folder.", flush=True)
+
+
+_IK = None   # the loaded kit module (next_name uses its version ledger)
 
 
 def load_kit(kit: Path):
     sys.path.insert(0, str(kit / "scripts"))
     os.environ.setdefault("INTROKIT_NO_REEXEC", "1")
     import introkit  # noqa: E402
+    global _IK
+    _IK = introkit
     return introkit
 
 
@@ -360,7 +380,12 @@ def matte_png(path: Path, m: dict, W: int, H: int):
     x0, x1 = int(m["x0"]), int(m["x1"])
     lft = (x - (x0 - f)) / f if x0 > 0 else np.full(W, 1e9, np.float32)
     rgt = ((x1 + f) - x) / f if x1 < W else np.full(W, 1e9, np.float32)
-    a = (np.clip(np.minimum(lft, rgt), 0, 1) * 255).astype(np.uint8)
+    t = np.clip(np.minimum(lft, rgt), 0, 1)
+    if m.get("curve", "linear") == "smooth":
+        # smootherstep (2026-12-07, operator: "too harsh with the black gradient"): a linear ramp shows hard
+        # start / end lines (Mach bands); this one is flat at both ends, so the edge cannot be seen
+        t = t * t * t * (t * (t * 6 - 15) + 10)
+    a = (t * 255).astype(np.uint8)
     al = np.repeat(a[None, :], H, 0)
     z = np.zeros_like(al)
     Image.fromarray(np.dstack([z, z, z, al]), "RGBA").save(path, compress_level=3)
@@ -375,13 +400,16 @@ def strip_vignette(grade: str | None) -> str | None:
     return ",".join(parts) or None
 
 
-def music_envelope(ik, ff: str, music: str, fps: int, n_frames: int) -> tuple[list, list]:
-    """Per-frame low-end energy (beat) and positive spectral flux (onset), 0..1, from the bed."""
+def music_envelope(ik, ff: str, music: str, fps: int, n_frames: int, offset: float = 0.0) -> tuple[list, list]:
+    """Per-frame low-end energy (beat) and positive spectral flux (onset), 0..1, from the bed.
+    offset = the project's music_offset (back-timed bed), so the visuals follow the music actually heard."""
     import numpy as np
     sr = 22050
     try:
         x = ik.ffseek.extract_pcm(ff, music, sr=sr, channels=1)
         x = np.asarray(x, np.float32).reshape(-1)
+        o = int(round(float(offset) * sr))
+        x = x[o:] if o >= 0 else np.concatenate([np.zeros(-o, np.float32), x])
     except Exception as exc:  # noqa: BLE001
         print(f"[remokit] WARN music envelope skipped: {exc}")
         return [0.0] * n_frames, [0.0] * n_frames
@@ -491,10 +519,35 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
             matte = None
             if s.get("matte"):
                 m = s["matte"]
-                mp = pub / "img" / f"matte_{int(m['x0'])}_{int(m['x1'])}_{int(m.get('feather', 90))}.png"
+                mp = pub / "img" / f"matte_{int(m['x0'])}_{int(m['x1'])}_{int(m.get('feather', 90))}_{m.get('curve', 'linear')}.png"
                 if not mp.exists():
                     matte_png(mp, m, W, H)
                 matte = f"img/{mp.name}"
+            # progressive defocus (2026-12-07, operator on B Robbie: "the blur gradient looks weird"): one sharp->blurred
+            # cross-fade shows a double image (sharp + blurred sleeve) in the ramp. N stacked layers, each blurrier and
+            # darker than the last and each fading in over its own band of the ramp, grow the blur with distance like
+            # real depth of field, so no pixel is a mix of a sharp and a fully blurred picture.
+            layers = []
+            if s.get("matte") and s["matte"].get("mode", "defocus") == "defocus":   # house standard (2026-12-07)
+                m = s["matte"]
+                N = int(m.get("layers", 4))
+                F = float(m.get("feather", 320))
+                Rb, Dm = float(m.get("blur", 46)), float(m.get("dim", 0.42))
+                right = int(m["x0"]) > 0
+                for k in range(1, N + 1):
+                    if right:
+                        core = (m["x0"] - F) + k / N * F
+                        fk = min(2 * F / N, core - (m["x0"] - F))
+                        mk = {"x0": int(round(core)), "x1": W, "feather": max(1, int(round(fk))), "curve": "smooth"}
+                    else:
+                        core = (m["x1"] + F) - k / N * F
+                        fk = min(2 * F / N, (m["x1"] + F) - core)
+                        mk = {"x0": 0, "x1": int(round(core)), "feather": max(1, int(round(fk))), "curve": "smooth"}
+                    lp = pub / "img" / f"matte_{mk['x0']}_{mk['x1']}_{mk['feather']}_smooth.png"
+                    if not lp.exists():
+                        matte_png(lp, mk, W, H)
+                    layers.append(dict(mask=f"img/{lp.name}", blur=round(Rb * (k / N) ** 1.4, 1),
+                                       dim=round(1 - (1 - Dm) * k / N, 3)))
             cap = s.get("maxw", 900)
             tb = [0, 96 + cap + 48] if side == "left" else [W - 96 - cap - 48, W]
             shots_out.append(dict(
@@ -504,6 +557,13 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
                 rect1=({q: float(r1[q]) for q in "xywh"} if r1 else None),
                 ease=s.get("push_ease", "inout"), side=side,
                 scrim=f"img/scrim_{side}.png", matte=matte, hasMatte=bool(matte),
+                # defocus matte (2026-12-07, operator: "a small area with a transparent grey to black and then half the
+                # screen black"): the matte png is used as an ALPHA MASK over a blurred + dimmed copy of the plate,
+                # not as a black overlay, so the room light carries across and the neighbour is an unreadable soft shape
+                matteMode=(s.get("matte") or {}).get("mode", "defocus"),   # house standard; "black" only when asked
+                matteBlur=float((s.get("matte") or {}).get("blur", 46)),
+                matteDim=float((s.get("matte") or {}).get("dim", 0.42)),
+                matteLayers=layers,
                 firstWord=float(wl[0]["t"]) if wl else 0.0,
                 words=ws, pages=[{"page": p, "start": t} for p, t in sorted(pages.items())],
                 textBox=tb, maskBelow=(float(s["mask_below"]) if s.get("mask_below") is not None else None), index=clip_n, last=(k == last_clip),
@@ -542,7 +602,7 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
             if (prev.get("kind") == "clip" and cur.get("kind") == "clip"
                     and (prev.get("tag") or {}).get("name") == (cur.get("tag") or {}).get("name")):
                 cur["plainCut"] = True
-    beat, onset = music_envelope(ik, ff, proj["music"], fps, f0) if proj.get("music") else ([0.0] * f0, [0.0] * f0)
+    beat, onset = music_envelope(ik, ff, proj["music"], fps, f0, proj.get("music_offset", 0.0)) if proj.get("music") else ([0.0] * f0, [0.0] * f0)
     props = dict(name=proj["name"], fps=fps, width=W, height=H, durationInFrames=f0, shots=shots_out,
                  beat=beat, onset=onset, fonts=fonts, grain=float(a.grain), intensity=float(a.intensity),
                  steady=bool(getattr(a, "steady", False)), noSweep=bool(getattr(a, "no_sweep", False)))
@@ -742,12 +802,8 @@ def cmd_stills(ik, a, proj, work):
 
 
 def next_name(out_dir: Path, stem: str) -> Path:
-    p = out_dir / f"{stem}.mp4"
-    v = 2
-    while p.exists():                       # never overwrite a deliverable: _v2, _v3 ...
-        p = out_dir / f"{stem}_v{v}.mp4"
-        v += 1
-    return p
+    """Version numbers only go up, never reused after a prune: the kit's ledgered next_version_path."""
+    return _IK.next_version_path(out_dir, stem)
 
 
 def cmd_mux(ik, a, proj, out_dir, work, picture: Path, aac: Path) -> Path:
@@ -787,7 +843,7 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["build", "prep", "audio", "render", "mux", "stills"])
     ap.add_argument("--project", required=True, help="project_X.framed.json (after introkit frame / caption_fit / retime)")
     ap.add_argument("--words", help="words_X.json (default <out>/work/words.json)")
-    ap.add_argument("--kit", help="rollup-cold-intro folder (default: sibling folder)")
+    ap.add_argument("--kit", help="kit folder override (default: the bundled ./rollup-cold-intro)")
     ap.add_argument("--out", help="deliverables folder (default as introkit: <source folder>/intros)")
     ap.add_argument("--intensity", type=float, default=1.0, help="motion intensity 0..1.5 (default 1.0)")
     ap.add_argument("--grain", type=float, default=0.035, help="film grain amount, 0 = off (default 0.035)")
@@ -804,7 +860,7 @@ def main(argv=None):
     ap.add_argument("--impact-sfx", action="store_true", help="add the kit's deep boom on every cut (opt-in; B2 is music only)")
     ap.add_argument("--suffix", default="_RX", help="file-name suffix of the deliverable (default _RX)")
     ap.add_argument("--music", metavar="CUE",
-                    help="soundtrack for this run: a cue key (see `../rollup-cold-intro/scripts/music.py "
+                    help="soundtrack for this run: a cue key (see `rollup-cold-intro/scripts/music.py "
                          "--list`), a cue file name, or a path. Overrides the project's music")
     ap.add_argument("--at", default="0.5", help="stills: comma-separated timeline seconds")
     ap.add_argument("--concurrency", help="Remotion render concurrency (e.g. 8 or 50%%)")

@@ -39,6 +39,12 @@ export type ClipShot = {
 	scrim: string | null;
 	matte: string | null;
 	hasMatte: boolean;
+	/** 'black' = matte png drawn as a black overlay; 'defocus' = png masks a blurred + dimmed plate copy */
+	matteMode?: 'black' | 'defocus';
+	matteBlur?: number;
+	matteDim?: number;
+	/** progressive defocus: stacked masks, each blurrier + darker (remokit builds them) */
+	matteLayers?: {mask: string; blur: number; dim: number}[];
 	firstWord: number;
 	words: Word[];
 	pages: {page: number; start: number}[];

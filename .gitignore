@@ -8,8 +8,8 @@
 # ============================================================
 
 # ---- one-folder tool environment ---------------------------
-# The kit's env lives in the PROJECT: <work>/.rollup-env/cold-intro/ (owned by the
-# sibling rollup-cold-intro skill). .rollup-env/ is ignored for the legacy case.
+# The kit's env lives in the PROJECT: <work>/.rollup-env/cold-intro/ (set up by the
+# bundled kit, rollup-cold-intro/setup.*). .rollup-env/ is ignored for the legacy case.
 .rollup-env/
 .rollup-intro-env/
 
@@ -102,3 +102,9 @@ logs/
 Thumbs.db
 ehthumbs.db
 desktop.ini
+
+# ---- bundled kit: rollup-cold-intro/ -----------------------
+# The kit ships inside this skill (no sibling skill needed). Its music cues, SFX,
+# fonts and face model are source assets, not renders: re-include them past the
+# media rules above. The kit's own .gitignore still applies inside that folder.
+!rollup-cold-intro/assets/**

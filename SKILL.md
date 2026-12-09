@@ -5,23 +5,60 @@ description: Builds The Rollup's 20-34 s cold open with a Remotion render (expan
 
 # The Rollup — cold open, Remotion edition
 
-This skill **does not replace** `rollup-cold-intro` (the kit). It replaces only its `build`
-picture stage (ffmpeg plate + PIL caption overlay) with a Remotion composition, and keeps
-everything else the kit owns:
+This skill is **complete on its own**: the `rollup-cold-intro` kit ships inside it, in
+[`rollup-cold-intro/`](rollup-cold-intro/), and the separate `rollup-cold-intro` skill is not needed.
+The skill replaces only the kit's `build` picture stage (ffmpeg plate + PIL caption overlay) with a
+Remotion composition, and keeps everything else the kit owns:
 
 | Stage | Who does it | Notes |
 |---|---|---|
 | scan-defects, signals, line selection, assemble, vet, `frame`, caption_fit, retime | **the kit**, unchanged | read the kit's `SKILL.md` + `RULES.md` first; every editorial rule still applies |
 | plates, captions, cuts, cards (picture) | **this skill**, `scripts/remokit.py` + `remotion/` | new design system below |
-| dialogue, bed, ducks, end fade, -14 LUFS / TP remaster | **the kit's own `stage_audio` + `remaster_aac`**, called by remokit | identical numbers to a kit build |
+| dialogue, **steady bed (no duck)**, back-timed ending, -14 LUFS / TP remaster | **the kit's own `stage_audio` + `remaster_aac`**, called by remokit | identical numbers to a kit build |
 | mux | remokit | libx264 CRF 15, BT.709 VUI, SAR 1:1, faststart, AAC copied |
 | qc, edges, glossary | **the kit**, on the delivered file | gates unchanged |
 
-The kit is found as the sibling folder `../rollup-cold-intro`, or `--kit DIR`, or `$ROLLUP_INTRO_KIT`.
+**The bundled kit.** `remokit` always uses `./rollup-cold-intro` (`--kit DIR` overrides it, for kit
+development only). The folder keeps the name `rollup-cold-intro` on purpose: the kit names each project's
+toolchain after it (`<work>/.rollup-env/cold-intro/`), so projects keep using the env they already have.
+Run every kit command from it, e.g. `python rollup-cold-intro/scripts/introkit.py qc ...`, and set the
+project up with `rollup-cold-intro/setup.ps1 -Work <project>` (or `setup.sh`); everything still installs in
+the **project's** work folder, never in this skill. Older projects that stored absolute asset paths into a
+standalone `.../rollup-cold-intro/assets/...` folder resolve to the bundled assets automatically
+(`introkit.remap_asset`; same files, byte-identical).
+
+Bundled-kit changes vs upstream `ferchorama/rollup-intro-skill` @ `4a13d06`: `stage_audio` honours
+`music_offset` / `music_hit_at` (back-timing), the steady bed below, a fade clamp when `audio_out` passes
+the clip's last frame (was a broadcast crash), `remap_asset`, and `sidekit` no longer bakes page-start
+capitals into words.json.
+
+### Version numbers only go up (operator rule, 2026-12-08)
+
+> "To avoid confusion, add the rule of naming always increasing in version number, never decreasing."
+
+Every build (remokit and the kit's own `introkit build`) is named by `introkit.next_version_path`:
+`<name>.mp4` is version 1, then `_v2`, `_v3` ... The new number is one above the **highest ever issued** in
+the deliverables folder: the files on disk and the ledger `<out>/.versions.json`. Pruned files never free
+their number (Eli A, before the rule: `RX`, `RX_v2`, then `RX` again after `RX` was deleted). The number is
+reserved when the mux starts, so a failed build burns it. Never edit the ledger down; never rename a
+delivered file to a lower number. Before the ledger existed, the kit's `introkit build` overwrote
+`<name>.mp4`.
+
+### The bed never ducks (operator rule, 2026-12-08)
+
+> "I want no ducking on the soundtrack, keep a steady volume that allows voices to be heard while
+> maintaining tension."
+
+Default `music_steady: true`: the bed is ONE gain for the whole intro, solved so the **quietest** line's
+active speech sits `bed_gap_db` (default **10 dB**) over it, never louder than -26 dB RMS. With no duck
+every gap moves 1:1 with that gain, so the solve is exact in one step; the build prints
+`steady bed, no duck: X dB RMS` and the per-shot `level shot` lines show every gap. An explicit
+`music_rms_db` wins (no solve); per-shot `duck` keys are ignored. `music_steady: false` brings back the
+old B2 per-shot duck (only if the operator asks for it).
 
 ## Read first (this skill is the picture layer only)
 
-Everything editorial lives in the kit. Before choosing a single line, read, in the kit folder:
+Everything editorial lives in the kit. Before choosing a single line, read, in `rollup-cold-intro/`:
 
 | Kit file | What you need from it |
 |---|---|
@@ -53,13 +90,54 @@ The non-negotiables, so nothing is missed (details in the kit):
   --dur D` (Whisper large-v3-turbo, CUDA float16) and the waveform; `assemble` / `vet` / `retime`
   then time every piece on padded-span ASR.
 - **Music:** pick a cue per version by story (`--music` on `assemble`, or on `remokit build`).
-- **Outputs:** `<source folder>/intros/<prefix>_<SET>_original_RX.mp4` (kit name + this skill's
+- **Outputs:** `<guest folder>/intros/<prefix>_<SET>_original_RX.mp4` (kit name + this skill's
   `--suffix`), never overwritten (`_v2` ...); scratch in `intros/work/`; `LINE_SETS.md`,
   `CUTLIST.md` (source timecode `HH:MM:SS:FF` per clip), `QC_REPORT.md` beside the finals.
 
-## Requirements (one-time)
+## Project folder (operator requirement, 2026-12-07)
 
-- The kit set up (`setup.ps1` / `setup.sh`): remokit re-runs itself inside the kit's venv
+Every guest is its own self-contained project folder, created **before** anything is
+installed or transcribed. Never work in a shared parent such as `Process\` with loose videos.
+
+```
+<Process>\<Guest Name>\              e.g. Process\Jane Doe\
+├── README.md                        what is where (write it; template below)
+├── source\                          the raw recording, never modified
+├── transcript\                      full-file transcript + speakers, signals, scan-defects
+├── intros\                          DELIVERABLES: finals + LINE_SETS / CUTLIST / QC_REPORT
+│   └── work\                        sets.json, project_X / words_X, caches, Remotion scratch
+└── .rollup-env\cold-intro\          isolated uv toolchain for THIS guest (delete = uninstall)
+```
+
+1. **Folder first.** `mkdir "<Process>\<Guest>\{source,transcript,intros\work}"`, move the
+   recording into `source\`. If the operator drops the video in `Process\`, move it; do not
+   copy (1+ GB). A file "busy" error means one of your own ffmpeg reads is still open.
+2. **Isolated uv venv in the guest folder.** Run the kit setup with the guest folder as the
+   work root, and with no `ROLLUP_ENV_HOME` / `ROLLUP_INTRO_HOME` pinning a shared env:
+   ```
+   $env:ROLLUP_WORK_DIR = '<Process>\<Guest>'
+   powershell -ExecutionPolicy Bypass -File <kit>\setup.ps1 -Work '<Process>\<Guest>'
+   ```
+   uv, a uv-managed CPython 3.11, the venv (CUDA torch on NVIDIA), Whisper large-v3-turbo and
+   Real-ESRGAN land in `<Guest>\.rollup-env\cold-intro\`. Set `ROLLUP_WORK_DIR` the same way
+   for every later kit / remokit command so they pick this venv up.
+3. **Do not download twice.** If a usable env (uv `cache\`, `python\`, `hf\` with the Whisper
+   weights) already exists on the **same volume** (another guest, an old shared
+   `.rollup-env`), **move** it into the new guest folder, delete only its `venv\`, then run
+   setup: uv hardlinks every wheel from the moved cache (measured: 31 packages + torch in
+   < 5 s, Whisper "already present"). Never move a `venv\` itself: on Windows it stores its
+   base Python's absolute path and breaks ("uv trampoline failed"). Never copy a cache across
+   volumes; hardlinks only work on one volume.
+4. **Deliverables stay at the top.** The kit defaults finals to `<source folder>\intros`,
+   which would be `source\intros\` here. Put an **absolute** `"out_dir": "<Process>\\<Guest>\\intros"`
+   in `sets.json` (a relative one resolves against the project file in `intros\work\`).
+   Run `transcribe --out "<Guest>\transcript\"` and `scan-defects --json "<Guest>\transcript\defects.json"`.
+5. **README.md** in the guest folder: the tree above with one line per folder, the hosts the
+   operator confirmed, and the toolchain line (where the venv is, how to uninstall).
+
+## Requirements (one-time per guest folder)
+
+- The kit set up **in the guest folder** (above): remokit re-runs itself inside that venv
   (numpy, Pillow, ffmpeg).
 - **Node.js 18+** (`node -v`). The first remokit run does `npm ci` in `remotion/` and Remotion
   fetches its own headless Chrome. Offline / locked-down machine: pass
@@ -69,6 +147,15 @@ The non-negotiables, so nothing is missed (details in the kit):
 
 ## Procedure
 
+0. **Project folder + guest venv** (section above): folder tree, recording in `source\`,
+   kit setup with `-Work <guest folder>`, `README.md`, absolute `out_dir` in `sets.json`.
+   **Then run `python scripts/srcfix.py check source\<file>.mp4`** (2026-12-07). Some exports stamp
+   frames in clusters (4 frames 1 tick apart, then a jump). A player shows them fine, but the kit's
+   constant-rate segment cut keeps 1 frame in 4, so the people move at about 7.5 fps while the Remotion captions stay
+   smooth. No output gate catches it. On `CLUSTERED`, run `srcfix.py fix`: it re-stamps losslessly
+   (PyAV packet copy: pts = each frame's display rank on a clean grid, dts = decode index − B-frame delay, audio untouched;
+   verifies every frame decodes and the decoded picture sequence is hash-identical to the source)
+   to `<file>_fixedts.mp4`. Point `sets.json` src at that file; the transcript times stay valid.
 1. **Kit steps 1–7b exactly as the kit's SKILL.md says** (probe, scan-defects, lines, confirm
    hosts, assemble, vet `--write`, `frame`, caption_fit, retime). You need
    `project_X.framed.json` + `words_X.json`. Line kinds keep their meaning: `playfair` = voice,
@@ -91,14 +178,15 @@ The non-negotiables, so nothing is missed (details in the kit):
    python scripts/remokit.py build --project P.framed.json --words words_X.json
    ```
    prep (frame-exact source segments, layout, scrims, music envelope) → Remotion picture →
-   kit audio + AAC remaster → mux. Deliverable: `<source folder>/intros/<name>_RX.mp4`, never
+   kit audio + AAC remaster → mux. Deliverable: `<guest folder>/intros/<name>_RX.mp4` (via `out_dir`), never
    overwritten (`_RX_v2`, `_RX_v3` …). Report the path as soon as it exists.
 4. **QC with the kit, unchanged:** `introkit.py qc --final … --project P.framed.json --words …`,
    then `introkit.py edges …` and `scripts/glossary.py`. All seven kit gates apply.
 
-Full chain for one version (Windows, from the kit folder; `W` = `<source folder>\intros\work`):
+Full chain for one version (Windows, from the kit folder, `ROLLUP_WORK_DIR` = the guest folder
+`G`; `SRC` = `G\source\<video>.mp4`; `W` = `G\intros\work`):
 ```
-python scripts\introkit.py scan-defects --src SRC --json W\defects.json
+python scripts\introkit.py scan-defects --src SRC --json G\transcript\defects.json
 python scripts\introkit.py assemble --sets W\sets.json --set A --structure guest,andy,robbie,guest --music dispatch
 python scripts\introkit.py vet --project W\project_A.json --words W\words_A.json --write
 python scripts\introkit.py frame --project W\project_A.json                 # -> project_A.framed.json
@@ -159,9 +247,89 @@ and, in the framed project, before building:
 - **Prove it:** besides the kit QC, measure frame-to-frame change on a static background patch
   per speaker run (should be grain level, ~1-5 on 0-255), and grab the tag area either side of
   every jump cut (it should be identical).
+- **Neighbour treatment = the house gradient (operator: "I loved the transparent to black gradient
+  you used, make sure that is now the standard", 2026-12-07, reference: Kyle Samani B `_RX_v2`).**
+  Wherever a second person must be hidden, the frame goes **clear at the speaker → progressively
+  blurred and darker → dark** on the caption side. Never a solid black half, never a single
+  sharp→blurred cross-fade, never a linear or sub-320 px ramp. Exact recipe, all defaults (no flags needed):
+  `standframe.py` matte `{mode: "defocus", curve: "smooth", feather: 320–560 px from the speaker's
+  face margin to 60 px before the neighbour's face, blur: 46, dim: 0.42, layers: 4}`, rendered by remokit/Clip as
+  4 stacked plate copies (blur 7 / 17 / 31 / 46 px, brightness ×0.86 / 0.71 / 0.57 / 0.42), each
+  fading in over its own band, under the design-system scrim. remokit treats any matte without a
+  `mode` as this look. `mode: "black"` exists only for a source where blur still leaves a
+  recognisable face (qc framing will say so).
+- **Stitch with the default hook overlap: no black frames between the intro and the bumper** (operator, 2026-12-07). The bumper starts on the cut to black and the music's ring-out plays under it; never pass `--hook-overlap 0`. Use the interview's `_fixedts` file if `srcfix.py` repaired it, and only after its frame-hash check passed. The first Annex-B/genpts repair lost 3 head frames, which stitch's frame-count gate caught.
 - **Stitch:** the hook comes out of the kit at -14 LUFS; stitch with `stitch.py ... --level off`
   and a subscribe clip already gained to match (e.g. `subscribe_gain-1.27dB.mp4`). Otherwise the
   default `--level segment` turns the hook down ~6 dB.
+
+### Standing rows (operator approval 2026-12-07, Kyle Samani at Breakpoint)
+
+Two or more people standing shoulder to shoulder, one handheld camera, no camera cuts. The kit's
+side planner fails here, measured on Kyle Samani (3 people in a row): it framed the **wrong person**
+on 3 of 3 middle-host shots (its mouth check picked a neighbour), zoomed to 2.4x (800x450 blown up,
+soft) to push neighbours out, drew a full-width matte on one shot and placed none on another. Use
+`scripts/standframe.py` **after** `frame` (it overwrites only the crop keys):
+
+```
+python scripts/standframe.py --project P.framed.json --row guest,andy,robbie --text-side guest=right,andy=left,robbie=left
+```
+
+| Rule | Why |
+|---|---|
+| **Identity = left-to-right order** of the row (`--row`), confirmed from the audio once (name mentions + diarization + one frame per host monologue) | the order never changes while the camera pans; the mouth check is unreliable at this distance |
+| **Zoom 1.25-1.9x, face box ~0.30 H** (chest-up, rule 048 spirit) | sharp picture; 2.4x is visibly soft on 1080p |
+| **Neighbour hidden by a DEFOCUS matte** on the caption side (default `matte.mode: "defocus"`). Operator 2026-12-07: "You went too harsh with the black gradient" / "a small area with a transparent grey to black and then half the screen black". The ramp (smootherstep, starts at the speaker's face margin, runs to `nb_pad` before the neighbour's face, **320**–560 px) masks a **progressive defocus**: 4 stacked copies of the plate, blur 7 → 17 → 31 → 46 px and brightness ×0.86 → ×0.42, each fading in over its own band. Operator on B Robbie, 2026-12-07: "the blur gradient looks weird". A single sharp→blurred cross-fade shows a double image (sharp + blurred sleeve) and a fog band at the speaker's nose; progressive blur grows with distance like real depth of field. All of it is drawn under the scrim. The room light carries across the frame and the neighbour becomes an unreadable out-of-focus shape. **Never paint half the frame solid black** (`--matte-mode black` exists only for a source where blur still shows a face) | captions sit on the scrim over a dim defocused room; qc framing confirms no recognisable second face. This replaces the seated "never a matte" rule for standing rows only |
+| **Text toward the side the speaker faces** (guest at the end of the row faces in; hosts face the guest) | look-room |
+| **One locked crop per run; per piece when the camera drifts** (one crop reaching < 0.85 of the target zoom) | the source camera moves; pieces are already audio jump cuts, so a new locked crop per piece reads as a cut, not a move. Measured: Kyle button 1.39x -> 1.81 / 1.90 / 1.86x |
+| `allow_extra_faces: true` in sets.json | partial neighbours at the frame edge are a standing fact (rule 053) |
+| Check every run with `stills` before the build; a narrow `maxw` (620 floor) can stack 6 rows into the speaker tag: re-page that shot's `lines` (balanced, no orphan word) | measured on Kyle C shot 9 |
+
+### Known kit false positive: `vet --write` "collapsed repeat (energy)"
+
+On fast fluent speech the energy detector reads syllable bursts as a doubled phrase and `--write`
+moves the **in-point into the middle of the line** (measured: "Hyperliquid" cut to 4 frames, "Now when
+you send a" and "Our stated" removed) and drops those caption words. When both vet ASR passes show
+the clean script, it is a false positive: snapshot the project + words right after `assemble`, run
+`vet --write` (keep its measured outs and B5 envelopes), then restore the in-points and the dropped
+words from the snapshot, `retime`, and re-run `vet` without `--write`. `vet` does **not** overwrite an
+existing `.pre_vet.json`, so never restore from that file after a second run. Confirm every in/out
+you keep on the 10 ms envelope (dip at the room floor), not on ASR.
+
+### Music is back-timed: the track's ending is the intro's ending (operator rule, 2026-12-07)
+
+> "It is fundamental that music ends with the end of the intro. The end of the tracks is the climax."
+> "You can trim the beginning of the soundtrack, never from the ending."
+
+The kit used to play the bed from 0:00 and cut it off at the intro's length, so the last 5–12 s of
+every 34–38 s cue (the climax) was never heard, and the bed was faded out under the end black. Now:
+run **`python scripts/backtime.py --project P.framed.json`** after `standframe` and repage, before `build`. It:
+
+- measures the cue's **final hit** (strongest 60 ms level step near the loudest moment of the last
+  5 s; SIGNAL cues: pursuit 34.20, broadcast 32.00, dispatch 35.72) and puts it **on the cut to black**
+  after the last word;
+- sets `music_offset` = hit − cut, so **only the head of the track is trimmed**;
+- sizes the final black to run from the hit to the **track's last sample** (about 2.0–2.2 s on the SIGNAL cues;
+  B2's 1 s tail gives way to this rule) and sets `music_fade_out: false`, so the track's own decay is the fade;
+- sets `music_hit_at` and `duck_hold` = last clip only (both matter only with `music_steady: false`).
+
+`introkit stage_audio` reads `music_offset` (negative = leading silence), and `remokit` passes it to
+the beat/onset envelope, so the slice cuts follow the music actually heard. Check every delivered file with
+`python scripts/endcheck.py FINAL.mp4 P.framed.json` (lag about 0 ms, last frame = cue length) and
+`python scripts/cadence.py FINAL.mp4 0.2 4 X Y W H` on a speaker (about 30 distinct pictures/s).
+
+### Edge lessons (Kyle Samani, 2026-12-07): measured, not guessed
+
+| Symptom | What it really was | What to do |
+|---|---|---|
+| `qc` speech FAIL "last word clipped −175 ms" on a word whose cut sits in a 20–40 ms dip | the "acoustic end" is the **next** word (a cut filler: "Hyperliquid is \| like"): the dip is shorter than qc's 60 ms window | check the transcript word after the out + the 10 ms envelope; if the suggested out lands at the end of the filler, keep the cut and record it as a measured false positive in QC_REPORT (do not apply the suggestion: it puts the filler back) |
+| `qc` framing FAIL "2 faces" on one sampled frame of a matted standing shot | YuNet scoring a **caption key-word pill** (0.46–0.58) inside the black matte | detect on the flagged frame at 1.0 / 0.5 scale; if the second box sits on the caption and a contrast-boosted crop of the matte shows no person, record it as a false positive. Never turn on `allow_extra_faces` to silence it: that flag hides real neighbours |
+| B5 / `tail_env` extension pulls in the next word | coarticulated next word with no floor dip | clamp the out to the envelope dip (`python scripts/restore_ins.py --project P --clamp I=OUT`), **then prove it with `cuttest.py`** (next row) |
+| a hand-clamped out clips the word (Eli A, 2026-12-08: "How legitimate is a new compa-") | the −36 dB "dip" was the /p/ closure INSIDE "com-p-any"; vet/qc ASR fill in clipped endings (Whisper printed "company" p 0.93 on the clipped cut), so every gate passed | **never keep an out you moved by hand without `python scripts/cuttest.py --project P --words W I=T1,T2,…`**: it transcribes the exact cut with the build's fade and requires the caption's last word at p ≥ 0.95, nothing after it, AND the cut on the envelope dip (within 3 dB of the quietest 10 ms in ±60 ms). Keep the earliest **OK**. LOUD = mid-phoneme ("company" p 1.00 with the cut inside "-ny" at −17 dB), CLIPPED = later, NEXT = earlier |
+| head starts on a stop release ("like it \| stress-tested": 10 ms dip at −28 dB, three ASR passes hear "breast" / "fresh") | no clean entry exists | drop or restructure the piece; do not ship a mushy consonant |
+| button sounds unfinished ("…you're just seeing the fruits of these come together.") | the transcript line broke where the speaker did **not** stop: the next words follow with no pause and the pitch is still up (mid-sentence) | end on the speaker's real sentence end: the next pause ≥ 0.5 s at the room floor followed by a speaker change or a new thought (B: extended to "…everything magically works together." 1245.90, with a clamp because a sound starts at 1246.00). Read the words AFTER the out in the transcript before locking any button |
+| filler gliding into the word ("uh-launches", continuous voicing) | Whisper folds the filler into the word's timing (rule 018) | find the lateral/nasal minimum on the 10 ms envelope, then confirm candidates with **filler-primed** ASR (`initial_prompt="Um, uh, so, like, you know"`, `vad_filter=False`, 0.4 s silence pad): take the first in-point where no filler is heard |
+| stray capitals mid-caption ("the casino Funds the research Lab.") | `assemble` used to bake page-start capitals into words.json, then framing (`maxw`) re-flowed the pages | fixed in the bundled `sidekit.py`: words keep the script's case, page starts are capitalised at draw time (`caption_capitalise`, default true; set it false when pages break mid-sentence). On older words.json, restore the case from the sets.json text |
 
 `cards.portrait_image` (kit rule 016) belongs to the kit's PIL title card only; the Remotion
 title card is drawn over live footage of the first guest clip by design, so remokit prints a
@@ -223,6 +391,14 @@ onset, page reveal 40 ms early, face-anchored push-in.
 | Path | What |
 |---|---|
 | `scripts/remokit.py` | prep / render / audio / mux / build / stills |
+| `scripts/endcheck.py` | delivered-file check of the music ending: cross-correlates the music-only tail with the cue (lag ≈ 0 ms, last frame = cue's last sample, level step at the cut) |
+| `scripts/cadence.py` | motion check on a delivered file: distinct pictures/s in a region (≈ 30 = smooth; ≈ 7.5 = clustered-timestamp source, run `srcfix.py`) |
+| `scripts/cuttest.py` | ASR + envelope test of candidate outs (or `--in` in-points) on the exact cut: OK / LOUD / CLIPPED / NEXT, keeps the earliest OK |
+| `scripts/restore_ins.py` | undo the `vet --write` collapsed-repeat false positive from the post-assemble snapshot (`--from`, `--from-words`), and `--clamp I=OUT`; backs up every file it changes |
+| `rollup-cold-intro/` | **the bundled kit** (editorial, audio, QC, setup, music cues, SFX, fonts, YuNet). Its own `SKILL.md`, `RULES.md` and `references/` are the editorial rulebook |
+| `scripts/backtime.py` | back-times the bed: final hit on the cut to black, track's last sample on the last frame, head-only trim, no end fade |
+| `scripts/srcfix.py` | source timestamp check (clustered PTS = choppy people, smooth text) + lossless re-stamp to `_fixedts.mp4` |
+| `scripts/standframe.py` | crop / side / maxw / matte for standing rows (identity by row order, defocus neighbour matte: blurred + dimmed plate behind a 160–560 px smootherstep mask, per-piece crops on camera drift) |
 | `remotion/src/` | `Intro` (timeline), `Clip` (plate, scrim, matte), `Captions`, `Tag`, `Cut` + `Slices`, `TitleCard`, `EndCard`, `Grain` — all sized from the composition (`fps` / `width` / `height` from the framed project), no hardcoded 1920×1080 |
 | `remotion/tools/stills.mjs` | many stills from one bundle |
 | `assets/fonts/` | Archivo, Instrument Serif, JetBrains Mono + OFL licences |

@@ -1,0 +1,131 @@
+# ============================================================
+#  rollup-cold-intro skill  (ferchorama/rollup-intro-skill)
+#  Tracked on purpose: SKILL/RULES/TOOLS/ASSETS docs, README,
+#  references/, scripts/*.py, requirements*.txt, pyproject.toml,
+#  uv.lock, setup.*, .env.example, and every file in assets/
+#  (fonts, logo, music, sfx, models/ + licences).
+#  Everything below is machine-local, generated, or a backup.
+# ============================================================
+
+# ---- one-folder tool environment (setup.ps1 / setup.sh) -----
+# The env lives in the PROJECT the skill is used in, never here:
+#   <work>/.rollup-env/cold-intro/   (venv, uv cache, models, HF_HOME, ffmpeg)
+# Rebuilt by setup. The paths below are the legacy locations from before that
+# rule and are kept so an old checkout of this skill never commits a 19 GB env.
+.rollup-env/
+.rollup-intro-env/
+node_modules/
+remotion/node_modules/
+rollup-intro-env/
+
+# Same env, if someone relocated it into the repo root
+/uv/
+/python/
+/venv/
+/env/
+/tools/
+/cache/
+/hf/
+/models/
+
+# ---- Python bytecode & build output ------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.uv-cache/
+.pyre/
+.python-version
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+*.dist-info/
+dist/
+build/
+
+# ---- media: sources, renders, generated audio --------------
+# Deliverables are libx264 CRF 15 MP4s; session sources are huge.
+# Neither .mp3 (the bundled bed and the cue library) nor .raw (the
+# bundled SFX) nor .onnx (the YuNet face model) is matched here, so
+# assets/music, assets/music/cues and assets/models stay tracked.
+# The cue library ships as 320 kbps MP3, not WAV, precisely so it
+# does not need a whitelist rule.
+*.mp4
+*.mov
+*.mkv
+*.m4v
+*.avi
+*.mxf
+*.mts
+*.m2ts
+*.webm
+*.wav
+*.m4a
+*.aac
+*.flac
+*.aif
+*.aiff
+*.srt
+*.vtt
+*.ass
+
+# ---- generated project / QC scratch ------------------------
+# frame writes <name>.framed.json; assemble/vet/qc write words,
+# sets and qc json into intros/work/. All reproducible.
+work/
+intros/
+*.framed.json
+qc_*.json
+words_*.json
+sets.json
+contact_sheet*.png
+*.concat.txt
+
+# ---- transcripts & diarization output ----------------------
+work_*/**/*.json
+transcripts/
+
+# ---- backups, temp, patches --------------------------------
+# e.g. scripts/introkit.py.bak_pre_gain, *.orig from old tools
+*.bak
+*.bak_*
+*.bak.*
+*.orig
+*.rej
+*.patch
+*.diff
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.pid
+
+# ---- logs --------------------------------------------------
+*.log
+logs/
+
+# ---- secrets / local config --------------------------------
+.env
+.env.*
+!.env.example
+*.local.json
+
+# ---- editors & OS junk -------------------------------------
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# ---- legacy tool envs --------------------------------------
+.tools/
+.venv/

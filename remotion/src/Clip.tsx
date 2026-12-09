@@ -87,10 +87,48 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 					}}
 				/>
 			) : null}
+			{shot.matte && shot.matteMode === 'defocus' && shot.matteLayers && shot.matteLayers.length
+				? shot.matteLayers.map((L, k) => (
+						// progressive defocus: each layer blurrier + darker, fading in over its own band of the ramp, so the
+						// blur grows with distance (depth of field) and no pixel mixes a sharp and a fully blurred picture
+						<AbsoluteFill
+							key={k}
+							style={{
+								WebkitMaskImage: `url(${staticFile(L.mask)})`,
+								maskImage: `url(${staticFile(L.mask)})`,
+								WebkitMaskSize: `${W}px ${H}px`,
+								maskSize: `${W}px ${H}px`,
+							}}
+						>
+							<Freeze frame={f}>
+								<Plate shot={shot} rect={rect} filter={`blur(${L.blur}px) brightness(${L.dim}) saturate(1.1)`} />
+							</Freeze>
+						</AbsoluteFill>
+					))
+				: null}
+			{shot.matte && shot.matteMode === 'defocus' && !(shot.matteLayers && shot.matteLayers.length) ? (
+				// defocus matte: the soft matte png is the ALPHA MASK of a blurred + dimmed copy of the plate. The
+				// neighbour becomes an unreadable out-of-focus shape and the room light carries across the frame,
+				// instead of half the screen going black (operator, 2026-12-07). Drawn under the scrim (text legibility).
+				<AbsoluteFill
+					style={{
+						WebkitMaskImage: `url(${staticFile(shot.matte)})`,
+						maskImage: `url(${staticFile(shot.matte)})`,
+						WebkitMaskSize: `${W}px ${H}px`,
+						maskSize: `${W}px ${H}px`,
+					}}
+				>
+					<Freeze frame={f}>
+						<Plate shot={shot} rect={rect} filter={`blur(${shot.matteBlur ?? 46}px) brightness(${shot.matteDim ?? 0.42}) saturate(1.15)`} />
+					</Freeze>
+				</AbsoluteFill>
+			) : null}
 			{shot.scrim ? (
 				<Img src={staticFile(shot.scrim)} style={{position: 'absolute', inset: 0, width: W, height: H, opacity: scrimOpacity}} />
 			) : null}
-			{shot.matte ? <Img src={staticFile(shot.matte)} style={{position: 'absolute', inset: 0, width: W, height: H}} /> : null}
+			{shot.matte && shot.matteMode !== 'defocus' ? (
+				<Img src={staticFile(shot.matte)} style={{position: 'absolute', inset: 0, width: W, height: H}} />
+			) : null}
 			{captions ? (
 				<>
 					<Tag shot={shot} f={f} fps={props.fps} />
