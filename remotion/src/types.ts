@@ -51,6 +51,9 @@ export type ClipShot = {
 	textBox: [number, number];
 	/** source y from which the plate is faded to black (hides a burned-in lower third / ticker) */
 	maskBelow?: number | null;
+	/** placed plate (2026-12-09): the clean source rect (rect0) drawn at uniform zoom H/rect.h from output x; the
+	 * rest of the 16:9 frame is a blurred, dimmed fill of the same rect; `fill` = which side gets the feathered edge */
+	place?: {x: number; fill: 'left' | 'right' | 'none'; feather: number; blur: number; dim: number} | null;
 	index: number;
 	last: boolean;
 	tag: {name?: string; role?: string};

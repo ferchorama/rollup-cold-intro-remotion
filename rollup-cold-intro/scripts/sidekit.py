@@ -755,8 +755,10 @@ def cmd_assemble(a) -> None:
     for k in ("avoid", "speakers", "allow_top_touch", "frame_bounds", "structure", "upscale"):
         if k in SP:
             proj[k] = SP[k]
-    # soundtrack choice: --music wins, then sets.json, then the bundled default
-    music = a.music or SP.get("music")
+    # soundtrack choice: --music wins, then the set's own cue (first beat's "music", as the sets.json
+    # examples write it; ignored before 2026-12-09, Illia v2 shipped without a soundtrack choice), then
+    # sets.json top level, then the bundled default
+    music = a.music or next((b.get("music") for b in beats if b.get("music")), None) or SP.get("music")
     if music:
         proj["music"] = ik.resolve_music(music)
     if structure:
@@ -2013,7 +2015,11 @@ def cmd_qc(a) -> None:
             cand = pp.parent / f"words_{m.group(1)}.json" if m else None
             wpath = str(cand) if cand and cand.is_file() else None
         words = _load_json(wpath) if wpath else None
-    base = Path(a.out).with_suffix("") if a.out else final.with_suffix("")
+    # QC artifacts (contact sheet, waveform) go to <project folder>/qc/, never beside the deliverable
+    # (operator, 2026-12-09: the intros folder holds finals only)
+    qc_dir = (pp.parent if pp else final.parent / "work") / "qc"
+    qc_dir.mkdir(parents=True, exist_ok=True)
+    base = Path(a.out).with_suffix("") if a.out else qc_dir / final.stem
     sheet = Path(a.sheet) if a.sheet else Path(str(base) + "_contact.jpg")
     wave = Path(str(base) + "_wave.png")
     cpath = (pp.parent if pp else final.parent) / "qc_cache.json"

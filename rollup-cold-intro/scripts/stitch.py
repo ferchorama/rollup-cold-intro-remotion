@@ -365,6 +365,26 @@ def stream_duration(ffprobe: str, path: Path, stream: str = "v:0") -> float:
         return 0.0
 
 
+def presentation_span(ffprobe: str, path: Path, stream: str = "v:0") -> float:
+    """First frame shown to the end of the last one: max(pts + duration) - min(pts), from the packets.
+
+    The mp4 track header can be a frame short of this when the joined pieces hold B-frames back by
+    different amounts (Illia NEAR 2026-12-09: intro piece 2 frames, episode 3 frames -> header
+    2419.433 s for 72584 frames at 30 fps = 2419.467 s); players follow the presentation times."""
+    out = run([ffprobe, "-v", "error", "-select_streams", stream,
+               "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", str(path)]).stdout
+    lo, hi = None, None
+    for line in out.splitlines():
+        parts = line.strip().split(",")
+        try:
+            pts, dur = float(parts[0]), float(parts[1])
+        except (ValueError, IndexError):
+            continue
+        lo = pts if lo is None else min(lo, pts)
+        hi = pts + dur if hi is None else max(hi, pts + dur)
+    return (hi - lo) if lo is not None else 0.0
+
+
 def measure_loudness(ffmpeg: str, path: Path) -> dict:
     """Integrated loudness (LUFS), true peak (dBTP) and LRA, measured on the sound only."""
     process = subprocess.run(
@@ -1020,12 +1040,13 @@ def verify(plan: Plan, output: Path, pieces: list[Path]) -> list[tuple[bool, str
     rows.append((frames == plan.video_frames,
                  f"frames: {frames}, which is the sum of the pieces ({plan.video_frames})"))
 
-    picture = stream_duration(_FFPROBE, output, "v:0")
+    picture = presentation_span(_FFPROBE, output, "v:0")
+    header = stream_duration(_FFPROBE, output, "v:0")
     sound = stream_duration(_FFPROBE, output, "a:0")
     tolerance = 0.5 / float(rate)
     rows.append((abs(picture - plan.duration) <= tolerance,
-                 f"picture duration: {picture:.3f}s against {plan.duration:.3f}s planned "
-                 f"({abs(picture - plan.duration) * 1000:.0f}ms, within one frame)"))
+                 f"picture duration: {picture:.3f}s presented against {plan.duration:.3f}s planned "
+                 f"({abs(picture - plan.duration) * 1000:.0f}ms; mp4 header says {header:.3f}s)"))
     rows.append((abs(sound - picture) <= tolerance,
                  f"sound duration: {sound:.3f}s against {picture:.3f}s of picture "
                  f"({(sound - picture) * 1000:+.0f}ms)"))
@@ -1137,6 +1158,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="plan and print, write nothing")
     parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--verify-only", action="store_true", help="re-check an existing <out>.part.mp4 and its piece files in --work, without joining again; renamed to <out> on a pass")
     parser.add_argument("--ffmpeg")
     parser.add_argument("--ffprobe")
     args = parser.parse_args(argv[1:])
@@ -1196,11 +1218,18 @@ def main(argv: list[str]) -> int:
         print("\ndry run: nothing written")
         return 0
 
-    log, piece_files = join(plan, work, out, preset=args.preset, crf=args.crf)
-    for label in log:
-        print(label)
     published = out.with_name(out.stem + ".part" + out.suffix)
-    print(f"wrote {out}")
+    if args.verify_only:
+        piece_files = sorted(work.glob("piece*.mp4"))
+        if not published.is_file() or len(piece_files) != len(plan.pieces):
+            print(f"--verify-only needs {published.name} and {len(plan.pieces)} piece files in {work}")
+            return 1
+        print(f"verifying the existing {published.name} (nothing re-joined)")
+    else:
+        log, piece_files = join(plan, work, out, preset=args.preset, crf=args.crf)
+        for label in log:
+            print(label)
+        print(f"wrote {published}")
 
     ok = True
     if not args.no_verify:

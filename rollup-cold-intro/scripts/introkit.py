@@ -1222,6 +1222,8 @@ DUCK_RAMP_MS = 180.0
 # solved so the QUIETEST line's active speech sits BED_GAP_DB over the bed, never louder than MUSIC_RMS_DB.
 # An explicit music_rms_db wins (no solve). music_steady: false brings back the B2 per-shot duck below.
 BED_GAP_DB = 10.0
+BED_MIN_GAP_DB = 6.0    # every line's active speech at least this far over the bed (voice always louder)
+BED_FLOOR_DB = -32.0    # the bed is heard: not quieter than this unless BED_MIN_GAP_DB forces it
 
 
 def final_guest_ids(proj: dict) -> set:
@@ -1277,6 +1279,56 @@ def end_audio_plan(proj: dict):
     if dh is None:
         dh = auto_dh
     return (mf or None), (dh or None)
+
+
+def _active_db(x, sr) -> float:
+    """Active-speech level: RMS of the 50 ms frames within 20 dB of the loudest frame."""
+    import numpy as np
+    n = int(0.05 * sr)
+    fr = np.array([np.sqrt(np.mean(x[j:j + n] ** 2)) + 1e-12 for j in range(0, max(1, len(x) - n), n)])
+    if not len(fr):
+        return -99.0
+    fd = 20 * np.log10(fr)
+    act = fr[fd > fd.max() - 20]
+    return float(20 * np.log10(np.sqrt(np.mean(act ** 2)) + 1e-12)) if len(act) else -99.0
+
+
+LEVEL_MAX_UP_DB, LEVEL_MAX_DOWN_DB, LEVEL_PIECE_SPREAD_DB, LEVEL_RAMP_MS = 15.0, 3.0, 3.0, 30.0
+
+
+def level_speakers(proj, dlg, gspans, sr) -> None:
+    """Even out the speakers before the bed is solved (operator 2026-12-09, Illia A v2: "it is just Illia's voice
+    that is really low": a remote guest mic sat 7-16 dB under the studio hosts, so the bed had to be set under
+    him or bury him). Every beat (run of one speaker's shots) is brought to the loudest beat's active-speech level
+    (+15 / -3 dB at most); a piece more than 3 dB under the target is lifted to 3 dB under (Illia A: the button "effectively creating fear"
+    dropped 9 dB inside the sentence); gains change on 30 ms ramps, so a step inside one sentence never clicks. Project keys:
+    level_speakers (default true), a shot's own gain_db still applies on top."""
+    import numpy as np
+    who = {s.get("i"): (s.get("who") or s.get("speaker")) for s in proj["shots"] if s.get("kind") == "clip"}
+    runs = []
+    for a, b, _, _, si in gspans:
+        if runs and who.get(runs[-1][-1][2]) == who.get(si):
+            runs[-1].append((a, b, si))
+        else:
+            runs.append([(a, b, si)])
+    lv = {si: _active_db(dlg[int(a * sr):int(b * sr)].mean(1), sr) for a, b, _, _, si in gspans}
+    def beat_db(run):
+        e = sum((b - a) * 10 ** (lv[si] / 10) for a, b, si in run)
+        return 10 * np.log10(e / max(1e-9, sum(b - a for a, b, _ in run)))
+    blv = [beat_db(r) for r in runs]
+    target = max(blv)
+    env = np.ones(len(dlg), np.float32)
+    for run, bl in zip(runs, blv):
+        g = float(min(LEVEL_MAX_UP_DB, max(-LEVEL_MAX_DOWN_DB, target - bl)))
+        for a, b, si in run:
+            extra = max(0.0, (target - LEVEL_PIECE_SPREAD_DB) - (lv[si] + g))
+            gg = min(LEVEL_MAX_UP_DB, g + extra)
+            env[int(a * sr):int(b * sr)] = 10 ** (gg / 20)
+            print(f"[introkit] level {who.get(si)} shot {si}: speech {lv[si]:.1f} dB -> {lv[si] + gg:.1f} dB ({gg:+.1f})", flush=True)
+    n = max(1, int(LEVEL_RAMP_MS / 1000 * sr))
+    k = np.ones(n, np.float32) / n
+    env = np.convolve(np.pad(env, (n // 2, n - 1 - n // 2), mode="edge"), k, mode="valid").astype(np.float32)
+    dlg *= env[:, None]
 
 
 def stage_audio(proj, ff, work: Path, audio_only: bool = False) -> Path:
@@ -1357,6 +1409,8 @@ def stage_audio(proj, ff, work: Path, audio_only: bool = False) -> Path:
             gspans.append((t, t + dur, float(s.get("gain_db", 0.0)), s.get("duck"), s.get("i")))
         t += s["frames"] / fps
     dlg = norm(dlg, -18.0)
+    if proj.get("level_speakers", True):
+        level_speakers(proj, dlg, gspans, SR)
     for a, b, g, _, _ in gspans:   # per-shot speech gain (shot key gain_db), applied after the global norm
         if g:
             dlg[int(a * SR):int(b * SR)] *= 10 ** (g / 20)
@@ -1437,13 +1491,27 @@ def stage_audio(proj, ff, work: Path, audio_only: bool = False) -> Path:
         # no duck at all: the bed is a single gain, so every shot's gap moves 1:1 with it -> exact one-step solve
         if proj.get("music_rms_db") is None:
             m0 = norm(mus, 0.0)
-            room = min(sp_lv[si] - 20 * np.log10(np.sqrt(np.mean(m0[int(a * SR):int(b * SR)].mean(1) ** 2)) + 1e-12)
-                       for a, b, _, _, si in gspans)
-            mus_t = round(min(MUSIC_RMS_DB, room - float(proj.get("bed_gap_db", BED_GAP_DB))), 2)
+            # operator 2026-12-09 (Illia A v2 "music is too soft"; "voice should always be louder than music, but
+            # music needs to be heard"): the old solve put the bed BED_GAP_DB under the single QUIETEST line, so one
+            # soft 1.6 s phrase dropped the whole bed to -40 dB. Now: BED_GAP_DB under the duration-weighted MEDIAN
+            # line, never closer than BED_MIN_GAP_DB to ANY line (voice always on top), and not below BED_FLOOR_DB
+            # unless that minimum gap forces it.
+            rooms = [(sp_lv[si] - 20 * np.log10(np.sqrt(np.mean(m0[int(a * SR):int(b * SR)].mean(1) ** 2)) + 1e-12), b - a)
+                     for a, b, _, _, si in gspans]
+            rs = sorted(rooms)
+            half, acc, med = sum(w for _, w in rs) / 2, 0.0, rs[-1][0]
+            for r, w in rs:
+                acc += w
+                if acc >= half:
+                    med = r
+                    break
+            want = max(med - float(proj.get("bed_gap_db", BED_GAP_DB)), float(proj.get("bed_floor_db", BED_FLOOR_DB)))
+            mus_t = round(min(MUSIC_RMS_DB, want, min(r for r, _ in rooms) - float(proj.get("bed_min_gap_db", BED_MIN_GAP_DB))), 2)
         if any(d for _, _, _, d, _ in gspans):
             print("[introkit] note: per-shot `duck` ignored (music_steady; set music_steady false to duck)", flush=True)
-        print(f"[introkit] steady bed, no duck: {mus_t:.2f} dB RMS (quietest line "
-              f"{proj.get('bed_gap_db', BED_GAP_DB)} dB over it unless music_rms_db is set)", flush=True)
+        print(f"[introkit] steady bed, no duck: {mus_t:.2f} dB RMS ("
+              f"median line {proj.get('bed_gap_db', BED_GAP_DB)} dB over it, every line >= {proj.get('bed_min_gap_db', BED_MIN_GAP_DB)} dB, "
+              f"floor {proj.get('bed_floor_db', BED_FLOOR_DB)} dB, unless music_rms_db is set)", flush=True)
     elif free and proj.get("duck_auto", True):
         cur = {si: DUCK_BASE for si in free}
         for it in range(12):
@@ -3104,7 +3172,7 @@ def main(argv=None):
     q.add_argument("--project", default=None, help="project the file was built from (framing + speech gates)")
     q.add_argument("--words", default=None, help="words json (default: words_<X>.json next to project_<X>*.json)")
     q.add_argument("--out", default=None, help="JSON report (contact sheet + waveform go next to it)")
-    q.add_argument("--sheet", default=None, help="contact sheet path (default <out or final stem>_contact.jpg)")
+    q.add_argument("--sheet", default=None, help="contact sheet path (default <project folder>/qc/<final stem>_contact.jpg)")
     q.add_argument("--no-cache", action="store_true", help="re-run every shot (default: unchanged shots reuse results)")
     q.add_argument("--classic-faces", action="store_true", help="diagnostic: also the old every-frame face gate")
     q.add_argument("--faces", action="store_true", help=argparse.SUPPRESS)       # old flag: gates are automatic now

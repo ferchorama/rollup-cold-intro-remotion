@@ -30,6 +30,56 @@ export const Plate: React.FC<{shot: ClipShot; rect: Rect; filter?: string}> = ({
 	);
 };
 
+/** Placed plate (operator, 2026-12-09, Illia NEAR): the widest CLEAN region of a close-up broadcast source (no bugs,
+ * no chyron) at its minimum zoom, put where the face sits on one third; the uncovered side of the 16:9 frame is a
+ * blurred, dimmed copy of the same region with a feathered seam, and the captions sit over it. */
+export const PlacedPlate: React.FC<{shot: ClipShot}> = ({shot}) => {
+	const {width: W, height: H} = useVideoConfig();
+	const r = shot.rect0;
+	const pl = shot.place!;
+	const z = H / r.h;
+	const pw = r.w * z;
+	const fe = pl.feather;
+	const mask =
+		pl.fill === 'left'
+			? `linear-gradient(to right, rgba(0,0,0,0) 0px, #000 ${fe}px)`
+			: pl.fill === 'right'
+				? `linear-gradient(to left, rgba(0,0,0,0) 0px, #000 ${fe}px)`
+				: 'none';
+	return (
+		<AbsoluteFill style={{overflow: 'hidden', backgroundColor: '#000'}}>
+			<Plate shot={shot} rect={r} filter={`blur(${pl.blur}px) brightness(${pl.dim}) saturate(1.1)`} />
+			<div
+				style={{
+					position: 'absolute',
+					left: pl.x,
+					top: 0,
+					width: pw,
+					height: H,
+					overflow: 'hidden',
+					WebkitMaskImage: mask,
+					maskImage: mask,
+				}}
+			>
+				<OffthreadVideo
+					src={staticFile(shot.video)}
+					muted
+					style={{
+						position: 'absolute',
+						left: 0,
+						top: 0,
+						width: shot.srcW * z,
+						height: shot.srcH * z,
+						maxWidth: 'none',
+						transformOrigin: '0 0',
+						transform: `translate(${-r.x * z}px, ${-r.y * z}px)`,
+					}}
+				/>
+			</div>
+		</AbsoluteFill>
+	);
+};
+
 /** Crop rect on local frame f: verified start -> push end, plus zoom-OUT-only impact moves. */
 export const plateRect = (shot: ClipShot, f: number, props: IntroProps, entry = true) => {
 	const p = shot.frames > 1 ? f / (shot.frames - 1) : 0;
@@ -62,7 +112,7 @@ export const ClipBody: React.FC<{shot: ClipShot; props: IntroProps; f: number; c
 		<AbsoluteFill style={{backgroundColor: '#000'}}>
 			{/* Freeze pins the source frame to f, so a frozen ClipBody inside a Cut shows the right picture */}
 			<Freeze frame={f}>
-				<Plate shot={shot} rect={rect} />
+				{shot.place ? <PlacedPlate shot={shot} /> : <Plate shot={shot} rect={rect} />}
 			</Freeze>
 			{shot.maskBelow != null ? (
 				// the source has a burned-in lower third + ticker from `maskBelow` (source y) down: fade the plate to

@@ -57,7 +57,7 @@ Projects use them unless they override `music`, `sfx.*`, `logo` or `fonts_dir`.
 choice rather than a constant: `pressure`, `bulletin`, `ascension`, `pursuit`, `broadcast`,
 `dispatch`, `cue-30`, `stem`. See `references/soundtracks.md` for the measured comparison,
 `scripts/music.py --list` for the table, and either `assemble --music <cue>` (once, on the
-project) or `build --music <cue>` (per run). Omitting it keeps the pre-library bed.
+project) or `build --music <cue>` (per run). Omitting it keeps the pre-library bed. A set's first beat may carry `"music": "<cue>"` in sets.json; `assemble` honours it (before 2026-12-09 it was silently dropped).
 
 ## When transcription is needed
 
@@ -240,7 +240,7 @@ introkit.py qc  --final F.mp4 --project P.framed.json [--words W.json] [--out qc
   pass on the final mix vs the script: filler/stutter FAIL; out-point vs the measured acoustic
   end: >= +40 ms OK, -150..+40 ms LISTEN, < -150 ms FAIL; pauses > 0.35 s FAIL, tail WARN).
 - Output: one PASS/FAIL table per video with shot, time and the fix; unchanged shots reuse
-  cached results (`qc_cache.json`); a contact sheet (`*_contact.jpg`, face + caption boxes per
+  cached results (`qc_cache.json`); a contact sheet (`<project folder>/qc/*_contact.jpg`, never beside the final; face + caption boxes per
   shot) and a waveform (`*_wave.png`) are the only human-review artefacts. LISTEN rows are
   the only things to listen to.
 - **qc SPEAKER row (advisory, never fails):** mouth-region motion of the face inside each shot's
@@ -408,7 +408,7 @@ the bottom safe rim; solve the size with `caption_fit.py --mode standing`.
       if it has one; do not silently trim it. `--level off` disables a portable stitcher pass;
     - **verification**: frame count against the sum of the pieces, picture and sound durations
       against each other, timescale, frame spacing, and decoded-frame checksums of sampled frames
-      against the pieces that were joined. It writes `<out>.part.mp4` and renames only on a pass.
+      against the pieces that were joined. It writes `<out>.part.mp4` and renames only on a pass. The picture check measures the presentation span (rule 060: an mp4 header can read one frame short when pieces hold B-frames back differently); `--verify-only` re-checks an existing `.part.mp4` without re-joining.
 
     A cut that is not a keyframe costs one re-encode of the hook (crf 14) so an IDR can land there —
     say so in the report; the delivered intro file itself is never modified. Report the measured
@@ -463,8 +463,12 @@ the bottom safe rim; solve the size with `caption_fit.py --mode standing`.
   word's real tail, fade the next word in about 30 ms, and fill with matching room tone from
   the same recording before the final fade. `vet --write` attaches a `tail_env` on the shot;
   `edges` WARNs (`TIGHT`) when that envelope is missing. This is a flag, not a QC FAIL.
-- **Speech stays at unity gain (2026-11-20 / 2026-11-23, rule 049).** Do not raise or lower
-  dialogue — the segments are already treated in the full episode. Keep music ducking gentle
+- **Speakers are levelled, the bed is heard (rule 059, 2026-12-09, amends 049):** "voice should always
+  be louder than music, but music needs to be heard". Each beat is levelled to the loudest beat (a remote
+  guest mic sat 7-16 dB under the hosts); the steady bed sits 10 dB under the median line, every line >= 6 dB
+  over it, floor -32 dB. Single-mic sources move nothing.
+- **Speech otherwise stays at unity gain (2026-11-20 / 2026-11-23, rule 049).** Do not raise or lower
+  dialogue beyond the levelling — the segments are already treated in the full episode. Keep music ducking gentle
   (the B2 auto-solver and 180 ms ramps, not an aggressive extra pass). `gain_db` remains
   available only if the user asks for a level change on a specific shot.
 - **Last-word and audio-fix reminder:** never cut on an SRT timestamp; err late; listen to the

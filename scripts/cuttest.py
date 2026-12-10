@@ -10,6 +10,9 @@ with Whisper large-v3-turbo, VAD off and a filler-primed prompt, then judges the
           cut 80 ms inside "-ny" at -17 dB): move to the dip
   CLIPPED the last word is missing or below --min-p (the cut is inside the word)
   NEXT    a word after the caption's last word is heard (the cut lets in the next word or a filler)
+  TAIL    ASR is happy and the cut is on a local dip, but the dip is still loud (above --max-cut-db,
+          -36 dB): the word's release is still sounding. Illia A v3 2026-12-09: "attack" cut at -15 dB
+          read OK and shipped without its final /k/ release (qc: -220 ms); the room floor came 160 ms later.
 
 Why: a dip on the 10 ms envelope is not always a word end. Stop consonants close the mouth INSIDE
 a word ("com-p-any": a -36 dB dip 0.3 s before the word ends), and vet/qc ASR fill in a clipped
@@ -70,6 +73,7 @@ def main(argv=None) -> int:
     ap.add_argument("--words", help="words json: gives the caption's expected last word")
     ap.add_argument("--in", dest="ins", action="store_true", help="test IN-points instead of outs")
     ap.add_argument("--min-p", type=float, default=0.95)
+    ap.add_argument("--max-cut-db", type=float, default=-36.0, help="an OK cut must sit at or under this level (else TAIL: the word is still sounding)")
     ap.add_argument("--kit")
     ap.add_argument("tests", nargs="+", metavar="I[=T1,T2,...]")
     a = ap.parse_args(argv)
@@ -151,13 +155,15 @@ def main(argv=None) -> int:
             at, lo, ok_dip = dip(c)
             if verdict == "OK" and not ok_dip:
                 verdict = "LOUD"
+            if verdict == "OK" and at > a.max_cut_db:
+                verdict = "TAIL"
             if verdict == "OK" and ok_first is None:
                 ok_first = c
             print(f"  out {c:9.3f}  {verdict:7s} cut {at:6.1f} dB (dip {lo:6.1f})  ... {tail}")
         if not a.ins and exp:
             if ok_first is None:
                 bad += 1
-                print("  -> no candidate passes: try later points (CLIPPED) or earlier ones (NEXT)")
+                print("  -> no candidate passes: try later points (CLIPPED / TAIL) or earlier ones (NEXT)")
             else:
                 print(f"  -> keep {ok_first:.3f} (earliest OK)")
     return 1 if bad else 0

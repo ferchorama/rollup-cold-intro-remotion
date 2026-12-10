@@ -49,10 +49,21 @@ delivered file to a lower number. Before the ledger existed, the kit's `introkit
 > "I want no ducking on the soundtrack, keep a steady volume that allows voices to be heard while
 > maintaining tension."
 
-Default `music_steady: true`: the bed is ONE gain for the whole intro, solved so the **quietest** line's
-active speech sits `bed_gap_db` (default **10 dB**) over it, never louder than -26 dB RMS. With no duck
-every gap moves 1:1 with that gain, so the solve is exact in one step; the build prints
-`steady bed, no duck: X dB RMS` and the per-shot `level shot` lines show every gap. An explicit
+> "Voice should always be louder than music, but music needs to be heard." (operator, 2026-12-09)
+
+**Speakers are levelled first** (`level_speakers`, default true; kit `introkit.level_speakers`): a remote
+guest mic can sit 7-16 dB under the studio hosts (Illia A v2: "it is just Illia's voice that is really
+low"). Every beat is brought to the loudest beat's active-speech level (+15 / -3 dB at most); a piece more
+than 3 dB under that target is lifted to 3 dB under (a voice that drops on the button line); gains change on
+30 ms ramps so a step inside one sentence never clicks. Build lines: `level <who> shot N: speech X -> Y dB`.
+
+Default `music_steady: true`: the bed is ONE gain for the whole intro, solved so the **duration-weighted
+median** line's active speech sits `bed_gap_db` (default **10 dB**) over it, **every** line at least
+`bed_min_gap_db` (6 dB) over it, never quieter than `bed_floor_db` (-32 dB) unless that minimum forces it,
+never louder than -26 dB RMS. (Until 2026-12-09 it solved against the single quietest line, so one soft
+phrase dropped Illia v2's bed to -40 dB: "music is too soft".) Typical result after levelling: bed -26 dB,
+every line 9-18 dB over it. With no duck every gap moves 1:1 with that gain, so the solve is exact in one
+step; the build prints `steady bed, no duck: X dB RMS` and the per-shot `level shot` lines show every gap. An explicit
 `music_rms_db` wins (no solve); per-shot `duck` keys are ignored. `music_steady: false` brings back the
 old B2 per-shot duck (only if the operator asks for it).
 
@@ -137,13 +148,14 @@ installed or transcribed. Never work in a shared parent such as `Process\` with 
    uv, a uv-managed CPython 3.11, the venv (CUDA torch on NVIDIA), Whisper large-v3-turbo and
    Real-ESRGAN land in `<Guest>\.rollup-env\cold-intro\`. Set `ROLLUP_WORK_DIR` the same way
    for every later kit / remokit command so they pick this venv up.
-3. **Do not download twice.** If a usable env (uv `cache\`, `python\`, `hf\` with the Whisper
-   weights) already exists on the **same volume** (another guest, an old shared
-   `.rollup-env`), **move** it into the new guest folder, delete only its `venv\`, then run
-   setup: uv hardlinks every wheel from the moved cache (measured: 31 packages + torch in
-   < 5 s, Whisper "already present"). Never move a `venv\` itself: on Windows it stores its
-   base Python's absolute path and breaks ("uv trampoline failed"). Never copy a cache across
-   volumes; hardlinks only work on one volume.
+3. **Do not download twice, and never share files between guests (operator rule, 2026-12-09).**
+   If a usable env (uv `cache\`, `python\`, `hf\` with the Whisper weights, `models\`) exists in
+   another guest folder, **copy** those four folders into the new guest's
+   `.rollup-env\cold-intro\` (real copies, never hard links or junctions: skip uv's
+   `python\cpython-*-none` junction, it is recreated), then run setup with
+   `UV_LINK_MODE=copy` so the new venv shares no file with the old guest. Never copy a `venv\`
+   (on Windows it stores its base Python's absolute path: "uv trampoline failed"). Check: no
+   file in the new env shares an inode with the old one.
 4. **Deliverables stay at the top.** The kit defaults finals to `<source folder>\intros`,
    which would be `source\intros\` here. Put an **absolute** `"out_dir": "<Process>\\<Guest>\\intros"`
    in `sets.json` (a relative one resolves against the project file in `intros\work\`).
@@ -346,6 +358,88 @@ the beat/onset envelope, so the slice cuts follow the music actually heard. Chec
 | button sounds unfinished ("…you're just seeing the fruits of these come together.") | the transcript line broke where the speaker did **not** stop: the next words follow with no pause and the pitch is still up (mid-sentence) | end on the speaker's real sentence end: the next pause ≥ 0.5 s at the room floor followed by a speaker change or a new thought (B: extended to "…everything magically works together." 1245.90, with a clamp because a sound starts at 1246.00). Read the words AFTER the out in the transcript before locking any button |
 | filler gliding into the word ("uh-launches", continuous voicing) | Whisper folds the filler into the word's timing (rule 018) | find the lateral/nasal minimum on the 10 ms envelope, then confirm candidates with **filler-primed** ASR (`initial_prompt="Um, uh, so, like, you know"`, `vad_filter=False`, 0.4 s silence pad): take the first in-point where no filler is heard |
 | stray capitals mid-caption ("the casino Funds the research Lab.") | `assemble` used to bake page-start capitals into words.json, then framing (`maxw`) re-flowed the pages | fixed in the bundled `sidekit.py`: words keep the script's case, page starts are capitalised at draw time (`caption_capitalise`, default true; set it false when pages break mid-sentence). On older words.json, restore the case from the sets.json text |
+
+### Broadcast composites: two hosts in boxes beside the guest (Illia Polosukhin, 2026-12-09)
+
+The Rollup's AI SUPERCYCLE stream switches between three layouts: **COMPOSITE** (host boxes on
+the left, the guest in a large panel), **GUEST-FULL** and **HOST-FULL** (one person fills the
+frame), always with the ON AIR bug, a "Powered by" bug top-right, an EP tag and a chyron
++ ticker along the bottom.
+
+| Rule | Why |
+|---|---|
+| **Hosts are identified by voiceprint** against a confirmed earlier episode (cosine within ~0.85-0.97, across ~0.25), then by box position; **never by mouth motion** (operator, 2026-12-09) | a mouth check on a badly encoded stream named the wrong host once; it is not a check |
+| **Split a beat at every programme cut**, frame-exact (the first frame of the new layout is the next piece's `src_in`), and lock a crop per layout run | one crop cannot hold across a layout switch; the cut inside the piece reads as a broadcast cut anyway |
+| **Hand crops with `frame_lock: true` on every shot**: inside a host box (≈3.8x, kept 3-4 px inside the box border); composite guest = the big panel only; full layouts = above the EP tag/chyron and clear of the top-right bug (a full-layout crop that must reach lower starts right of the EP tag and below the bug: e.g. x 424, y 62, 1312x738) | `introkit frame` refuses most of these ("NO PLACEMENT": face too close to the frame or the `avoid` rects) and its auto pick uses a mouth check |
+| Caption side/width from the face's 10th-90th percentile x on screen, not its max | one gesture or a second detection widens the max and leaves no room for type |
+| Check the mouth stays inside every crop (YuNet mouth landmarks <= 0.92 of crop height) | a host leaning in on a full layout drops his mouth under the chyron edge |
+| A caption page that reaches the speaker tag (4 tall lines on a narrow side) means the line is too long for the shot: **trim the line**, do not shrink the type | C: "There's all kinds of different vulnerabilities," collided with ROBBIE / HOST; starting at "AI accelerates…" fixed the tag, the 6 s host cap and a looking-down shot |
+
+### Close-up broadcast sources: placed plate + blur fill (operator, 2026-12-09, Illia v2)
+
+Operator review of Illia v1: "too many unnecessary cuts in the same segment, faces too zoomed in, unfinished
+sentences and words, faces centered instead of on the side". The fix, chosen by the operator from a framing
+sheet: **widest clean framing, face to one side, the opposite side filled with a gradient blur to keep 16:9.**
+
+- **Beats are whole sentences in one continuous take.** A cut inside a beat is allowed only to remove a filler
+  or hesitation ("a, uh, a"; a 1-2 s "um"), or where the broadcast itself switches layout (split the piece on
+  that exact frame with `fade_ms: 0` on the first part, so the audio runs straight through). Never stitch half
+  sentences. Pick lines from the transcript tagged with the layout (`look/srt_layout.txt`), so a beat sits
+  in a layout whose clean region frames well. If a line's last word runs into the next speaker (Andy
+  "...quantum hacked today" under a second voice), drop the line rather than clip it.
+- **Placed plate** (`shot.place = {x, fill, feather, blur, dim}`, Remotion `PlacedPlate`): `crop_*` is the
+  CLEAN source region (no ON AIR / sponsor bug / EP tag / chyron; any aspect), drawn at height-fill zoom
+  `H / crop_h` from output x `place.x`; the uncovered side is a blurred (48 px), dimmed (0.5) stretch of the
+  same region, joined by a `feather` px (240) gradient seam. Faces at 0.665 W (guest, text left) or 0.335 W
+  (hosts, text right); the plate is clamped so the face side never shows a gap; text width = face edge
+  (p10/p90 of the face box over the shot) minus margins. One placement per run of pieces from the same take.
+  Illia measured: panel 658,59 1244x743 (1.45x), full layouts 424,64 1496x734 (1.47x), Andy's box
+  12,59 622x335 (3.22x).
+- **Run `scripts/place.py`** after `assemble` (in the project env): it classifies each shot's layout from one
+  grey patch, frames it on the clean region, and writes `project_X.framed.json`. Its config is `sets.json`
+  `"place"` (layouts, clean regions, classifier thresholds, face x, feather/blur/dim; see the script header).
+- **Same face size across a layout switch** (operator, Illia A v2: "the last zoom in the last segment of
+  Illia was unnecessary"): when the broadcast cuts from the panel to the guest's own camera mid-sentence, the
+  face jumped 600 -> 746 px and read as a punch-in. `place.py` matches it: the bigger side drops to its tall
+  clean region (`"<region>_tall"`, e.g. full 424,0 1186x798, allowed only where it stays clean), the smaller
+  side tightens to the same face height at the same screen height (Illia A: 686 px both sides). Tolerance
+  `match_tol` 6 %.
+- **A host beat must be a complete thought** (operator, Illia A v2: Andy's "...Or an AI, yet." "feels
+  incomplete"): end on the question or claim the line sets up, not on a tag. Andy now runs to "...this 51%
+  attack - are we gonna see that?" (one filler cut). Prefer 6-8 s over a clipped 5 s line.
+- **QC artifacts** (contact sheet, waveform) go to `intros/work/qc/`, never beside the finals.
+- **No upscaler** on these builds (operator, 2026-12-09: "Do not use upscaler"): pass `--no-upscale`;
+  placed-plate shots are never upscaled anyway.
+
+### Every zoomed shot is upscaled (kit rule 037, on the Remotion path since 2026-12-09)
+
+`remokit prep` runs the kit's house Real-ESRGAN (`upscale.process_shot`: realesr-general-x4v3 +
+wdn at denoise 0.5, fp16 CUDA) on every clip zoomed past `upscale.MIN_ZOOM` (1.15x): the region its
+crop (and push) shows, plus a settle-in margin, from the frame-exact segment, rendered at its
+on-screen size. The shot's rects are remapped into the plate, so framing is identical and only
+the pixels change (checked on Illia A: same crop, crisper hair/eyes). It caches by segment + crop.
+`--no-upscale` or `REMOKIT_NO_UPSCALE=1` turns it off; a missing torch/weights prints a WARN and
+ships the plain plate. Before 2026-12-09 remokit silently skipped this rule.
+
+### Join tests on the real mix (Illia, 2026-12-09)
+
+After `vet` and the hand clamps, render the mix alone (`remokit audio --project P --words W`,
+writes `work/<name>/audio/mix_master_tp.m4a`; `introkit build --audio-only` only prints levels)
+and transcribe it whole (Whisper large-v3-turbo, VAD off, filler-primed prompt). Every word that
+is not in the script is a join to test with `cuttest.py --in` / outs: in Illia's first mix that
+found a clipped "part" (out 0.3 s early), four lead-ins ("and", "So,", "actually", "so") and a
+"you know". The music tail can hide the final words from a whole-mix ASR; test the last out with
+`cuttest.py` instead. A cut that stays LOUD at ≤ −45 dB with the last word at p ≥ 0.95 is the room
+floor, accept it and note it in QC_REPORT.
+
+**A cut on a loud dip is not an end (Illia A v3, 2026-12-09).** `cuttest` judged "attack" OK at a
+-15 dB local dip; QC then measured the out 220 ms before the acoustic end and the /k/ release was gone.
+`cuttest` now calls any otherwise-OK cut above `--max-cut-db` (-36 dB) **TAIL**: move later to the room
+floor. Re-test every out after any rule change; Illia's re-test found three more (B "privately" -22 dB,
+B "effectively" running into "a, uh, a", C "cracking" -33 dB). When a word runs straight into a filler
+("effectively a, uh, a place"), keep the first function word and cut to the content word
+("effectively a | place"), out and in both on the room floor; judge the in-point on the whole mix,
+since a bare first word reads p 0.1 out of context.
 
 `cards.portrait_image` (kit rule 016) belongs to the kit's PIL title card only; the Remotion
 title card is drawn over live footage of the first guest clip by design, so remokit prints a

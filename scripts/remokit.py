@@ -445,6 +445,63 @@ def music_envelope(ik, ff: str, music: str, fps: int, n_frames: int, offset: flo
 
 # --------------------------------------------------------------------------- prep
 
+_UP = {}
+
+
+def upscale_plate(ik, a, ff, ffprobe, seg: Path, n: int, fps: int, r0: dict, r1: dict | None,
+                  W: int, H: int, src_w: int, src_h: int):
+    """Kit rule 037 on the Remotion path (2026-12-09, Illia NEAR: remokit had dropped it, so 3.8x host
+    crops shipped as plain scaled webcam pixels). A shot zoomed past upscale.MIN_ZOOM gets the house
+    Real-ESRGAN (realesr-general-x4v3 + wdn, denoise 0.5, fp16 CUDA; the kit's upscale.process_shot,
+    unchanged) on the region its crop shows, rendered at its ON-SCREEN size, from the frame-exact
+    segment (no second seek). Returns (plate, plateW, plateH, rect0, rect1) with the rects mapped into
+    the plate, so the framing is identical and only the pixels change; None when not zoomed or
+    disabled (--no-upscale / REMOKIT_NO_UPSCALE)."""
+    if getattr(a, "no_upscale", False) or os.environ.get("REMOKIT_NO_UPSCALE"):
+        return None
+    import upscale  # the kit's house Real-ESRGAN path (kit scripts are on sys.path via load_kit)
+    rects = [r0] + ([r1] if r1 else [])
+    zoom = W / min(float(r["w"]) for r in rects)
+    if zoom <= upscale.MIN_ZOOM:
+        return None
+    if "model" not in _UP:
+        ok, why = upscale.available()
+        if not ok:
+            print(f"[remokit] WARN upscale unavailable ({why}); zoomed shots ship without Real-ESRGAN", flush=True)
+            _UP["model"] = None
+        else:
+            _UP["model"], _UP["dev"] = upscale.load_model(upscale.weights_dir(), upscale.DENOISE, None)
+            print(f"[remokit] Real-ESRGAN (general-x4v3 + wdn, denoise {upscale.DENOISE}) on {_UP['dev']}", flush=True)
+    if _UP["model"] is None:
+        return None
+    def ev(v): return int(2 * round(v / 2))
+    # margin: real context for the edge pixels AND room for Clip's settle-in (widenRect, up to ~5.5 % wider at a
+    # speaker's first entry), so the upscaled plate moves exactly like the full-frame segment would
+    m = 8 + int(0.04 * max(max(float(r["w"]) for r in rects), max(float(r["h"]) for r in rects)))
+    x0 = max(0, ev(min(float(r["x"]) for r in rects) - m)); y0 = max(0, ev(min(float(r["y"]) for r in rects) - m))
+    x1 = min(src_w, ev(max(float(r["x"]) + float(r["w"]) for r in rects) + m))
+    y1 = min(src_h, ev(max(float(r["y"]) + float(r["h"]) for r in rects) + m))
+    Uw, Uh = x1 - x0, y1 - y0
+    k = min(4.0, zoom)                                        # plate pixels per source pixel = on-screen density
+    ow, oh = ev(Uw * k), ev(Uh * k)
+    key = hashlib.sha1(json.dumps([seg.name, x0, y0, Uw, Uh, ow, oh, upscale.DENOISE]).encode()).hexdigest()[:12]
+    dst = seg.with_name(f"up_{key}.mp4")
+    if not dst.exists():
+        enc = seg_encoder(_UP.get("hw"))
+        job = dict(ff=ff, before=[], after=[], src=str(seg), U=(x0, y0, Uw, Uh), out_wh=(ow, oh), n=n, fps=fps,
+                   vf="format=yuv420p", enc=[*enc, "-g", "10", *ik.BT709], dst=str(dst))
+        upscale.process_shot(job, model=_UP["model"], device=_UP["dev"])
+        got = ik.count_frames(ffprobe, dst)
+        if got != n:
+            dst.unlink(missing_ok=True)
+            sys.exit(f"[remokit] upscaled plate {dst.name} has {got} frames, expected {n}")
+    def mp(r):
+        return None if not r else dict(x=(float(r["x"]) - x0) * k, y=(float(r["y"]) - y0) * k,
+                                       w=float(r["w"]) * k, h=float(r["h"]) * k)
+    print(f"[remokit] upscaled {seg.name}: {Uw}x{Uh} @ {x0},{y0} -> {ow}x{oh} (zoom {zoom:.2f}x)", flush=True)
+    return dst, ow, oh, mp(r0), mp(r1)
+
+
 def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
     from PIL import Image
     ff = ik._which("ffmpeg", a.ffmpeg)
@@ -509,6 +566,11 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
                 r1 = dict(x=r0["x"] + r0["w"] * (1 - 1 / z) / 2, y=r0["y"] + r0["h"] * (1 - 1 / z) / 2,
                           w=r0["w"] / z, h=r0["h"] / z)
                 print(f"[remokit] shot {s['i']}: legacy centre punch (run `introkit frame` for a face-anchored push)")
+            plate, pw, ph = dst, src_w, src_h
+            _UP.setdefault("hw", proj.get("_hw"))
+            up = None if s.get("place") else upscale_plate(ik, a, ff, ffprobe, dst, n, fps, r0, r1, W, H, src_w, src_h)
+            if up:
+                plate, pw, ph, r0, r1 = up
             wl = words[str(s["i"])]
             ws, side = lay.shot(s, wl)
             if not ws:
@@ -552,7 +614,7 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
             tb = [0, 96 + cap + 48] if side == "left" else [W - 96 - cap - 48, W]
             shots_out.append(dict(
                 kind="clip", i=s["i"], **{"from": f0}, frames=n, beat=s.get("beat", ""),
-                video=f"seg/{dst.name}", srcW=src_w, srcH=src_h,
+                video=f"seg/{plate.name}", srcW=pw, srcH=ph,
                 rect0={q: float(r0[q]) for q in "xywh"},
                 rect1=({q: float(r1[q]) for q in "xywh"} if r1 else None),
                 ease=s.get("push_ease", "inout"), side=side,
@@ -566,7 +628,11 @@ def cmd_prep(ik, a, proj, out_dir, work, words) -> Path:
                 matteLayers=layers,
                 firstWord=float(wl[0]["t"]) if wl else 0.0,
                 words=ws, pages=[{"page": p, "start": t} for p, t in sorted(pages.items())],
-                textBox=tb, maskBelow=(float(s["mask_below"]) if s.get("mask_below") is not None else None), index=clip_n, last=(k == last_clip),
+                textBox=tb, place=(dict(x=float(s["place"]["x"]), fill=s["place"].get("fill", "left"),
+                                         feather=float(s["place"].get("feather", 220)),
+                                         blur=float(s["place"].get("blur", 48)), dim=float(s["place"].get("dim", 0.5)))
+                                    if s.get("place") else None),
+                maskBelow=(float(s["mask_below"]) if s.get("mask_below") is not None else None), index=clip_n, last=(k == last_clip),
                 tag=speaker_tag(s, guest_name, cards, seen)))
             clip_n += 1
         elif s["kind"] == "black":
@@ -858,6 +924,8 @@ def main(argv=None):
                     help="jump cuts within one speaker's run are plain cuts (no settle-in, no light pass); "
                          "each person's first entry and the slice cuts between people are kept")
     ap.add_argument("--impact-sfx", action="store_true", help="add the kit's deep boom on every cut (opt-in; B2 is music only)")
+    ap.add_argument("--no-upscale", action="store_true",
+                    help="skip the house Real-ESRGAN pass on zoomed shots (kit rule 037; default ON above 1.15x)")
     ap.add_argument("--suffix", default="_RX", help="file-name suffix of the deliverable (default _RX)")
     ap.add_argument("--music", metavar="CUE",
                     help="soundtrack for this run: a cue key (see `rollup-cold-intro/scripts/music.py "

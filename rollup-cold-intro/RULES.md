@@ -441,3 +441,31 @@ line. Three of four sets failed for specific, fixable reasons; the fourth passed
 - Keep that file per guest (`LINE_SETS.md`): set, duration, verdict, reason, per-line source
   in/out and any gain applied.
 - A set with no recorded reason for rejection will be rebuilt by the next session.
+
+
+## 059 — Speakers are levelled; the bed is heard (2026-12-09, amends 049)
+
+Illia Polosukhin (NEAR), v2 review: "music is too soft", then "it is just Illia's voice that is really
+low", and the rule: **"Voice should always be louder than music, but music needs to be heard."** The guest
+was on a remote mic 7-16 dB under the studio hosts. Rule 049's unity gain mixed him at that level, and the
+steady-bed solve (2026-12-08) then set the bed 10 dB under the single quietest phrase: -40 dB RMS, inaudible.
+
+- `stage_audio` now levels speakers before the bed (`level_speakers`, default true): every beat to the
+  loudest beat's active-speech level (+15 / -3 dB at most), any piece more than 3 dB under the target lifted
+  to 3 dB under, gains on 30 ms ramps. Unity gain (049) still holds for single-mic sources, where levelling
+  moves nothing.
+- The steady bed is solved against the **duration-weighted median** line (`bed_gap_db` 10 dB), with every
+  line at least `bed_min_gap_db` (6 dB) over it and a `bed_floor_db` (-32 dB) unless that minimum forces
+  lower; still capped at -26 dB. Illia v3: bed -26 dB, every line 9-18 dB over it.
+- Read the `level ... shot` and `level shot N: ... gap` lines of every build; a gap under 6 dB or a bed under
+  -32 dB is a defect to fix before handing off.
+
+
+## 060 — Stitch verification measures what plays (2026-12-09)
+
+Illia NEAR delivery: every frame present and bit-identical, yet `stitch.py` refused it: "picture duration
+2419.433 s against 2419.467 s planned". The intro piece holds B-frames back 2 frames, the episode 3, so the
+mp4 track header (computed from decode times) is one frame short of what is presented. The picture check
+now measures the presentation span (min pts to max pts + duration) and prints the header value beside it.
+`--verify-only` re-checks an existing `<out>.part.mp4` against its piece files without re-joining (a
+3.6 GB join is ~8 min). A real dropped or doubled frame still fails the frame-count and timing rows.
