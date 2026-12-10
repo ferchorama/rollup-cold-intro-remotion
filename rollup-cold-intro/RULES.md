@@ -469,3 +469,13 @@ mp4 track header (computed from decode times) is one frame short of what is pres
 now measures the presentation span (min pts to max pts + duration) and prints the header value beside it.
 `--verify-only` re-checks an existing `<out>.part.mp4` against its piece files without re-joining (a
 3.6 GB join is ~8 min). A real dropped or doubled frame still fails the frame-count and timing rows.
+
+
+## 061 — Names on screen are spelled as on the cards (2026-12-10)
+
+Illia NEAR cold open A shipped Robbie's line as "Ilya, do you think peak fear is behind us?": Whisper's
+spelling of the guest's name, while the chyron read ILLIA. The glossary only knew tickers, so it passed.
+`glossary.py` now takes the guest and host names from the project's `cards` (`--project project_X.json`,
+or `--names ...`) and flags any caption word that is a near miss of one (same first letter; capitalised
+ratio >= 0.65, lowercase >= 0.85; contractions skipped). Run it with `--project` on every words file and
+on any delivery SRT before shipping; the cards spelling wins.

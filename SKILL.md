@@ -224,7 +224,7 @@ python <this skill>\scripts\remokit.py stills --project W\project_A.framed.json 
 python <this skill>\scripts\remokit.py build  --project W\project_A.framed.json --words W\words_A.json
 python scripts\introkit.py qc --final <final> --project W\project_A.framed.json --words W\words_A.json --out W\qc_A.json
 python scripts\introkit.py edges --final <final> --project W\project_A.framed.json --words W\words_A.json
-python scripts\glossary.py W\words_A.json
+python scripts\glossary.py W\words_A.json --project W\project_A.framed.json   # names: cards spelling wins (rule 061)
 ```
 Versions are independent (own `project_X` / `words_X`, own scratch `<out>/work/<name>/`), so
 A / B / C can be built in parallel on one GPU.
